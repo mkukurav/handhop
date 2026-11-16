@@ -1,0 +1,205 @@
+import { getBestScore, setBestScore, settings } from '../app';
+import { type RunnerResult, RunnerGame } from '../game/runner';
+import type { Screen } from '../main';
+import { DECKS, getDeck } from '../recognition/signs';
+import { tracker } from '../vision/handTracker';
+import { createCameraView } from '../ui/cameraView';
+import { append, clear, h } from '../ui/dom';
+import { topbar } from '../ui/shell';
+import { createSignSession } from '../ui/signSession';
+import { createTargetCard } from '../ui/targetCard';
+
+/** The runner game: sign the letter on each crate to make Hop jump it. */
+export const mountPlay: Screen = (root, params) => {
+  let deck = getDeck(params.get('deck') ?? 'alphabet');
+
+  const canvas = h('canvas', { class: 'runner', 'aria-label': 'HandHop runner game' });
+  const hud = h('div', { class: 'hud' });
+  const overlay = h('div', { class: 'overlay' });
+  const pauseBtn = h('button', { class: 'icon-btn hud-pause', 'aria-label': 'Pause', onclick: () => togglePause() }, '❚❚');
+  const stage = h('section', { class: 'stage' }, canvas, hud, pauseBtn, overlay);
+  const card = createTargetCard({ size: 130 });
+  const camera = createCameraView({ compact: true });
+
+  const game = new RunnerGame(canvas, deck.signs, {
+    onTarget: (sign) => {
+      card.setTarget(sign, game.state === 'playing' ? 'Next crate coming…' : '');
+      session.setTarget(sign);
+    },
+    onStats: (s) => {
+      clear(hud);
+      append(hud, [
+        h('span', { class: 'hearts', 'aria-label': `${s.lives} lives` }, '♥'.repeat(s.lives) + '♡'.repeat(Math.max(0, 3 - s.lives))),
+        h('span', null, h('strong', null, String(s.score)), ' pts'),
+        s.streak >= 2 ? h('span', { class: 'streak' }, `🔥 ${s.streak}`) : null,
+      ]);
+    },
+    onGameOver: (r) => showGameOver(r),
+  });
+
+  const session = createSignSession({
+    holdMs: 300, // shorter than Practice so the game feels responsive
+    active: () => game.state === 'playing',
+    onState: (state, result) => card.setState(state, result),
+    onMatch: () => {
+      game.signCorrect();
+    },
+  });
+
+  function canStart() {
+    return tracker.status === 'running' || settings.keyboardMode;
+  }
+
+  function showStart() {
+    clear(overlay);
+    overlay.hidden = false;
+    const deckSelect = h(
+      'div',
+      { class: 'chips center' },
+      ...DECKS.map((d) =>
+        h(
+          'button',
+          {
+            class: `chip${d.id === deck.id ? ' active' : ''}`,
+            onclick: () => {
+              deck = d;
+              game.setDeck(d.signs);
+              showStart();
+            },
+          },
+          d.name,
+        ),
+      ),
+    );
+    const startBtn = canStart()
+      ? h('button', { class: 'btn primary big', onclick: () => begin() }, 'Start')
+      : h(
+          'button',
+          { class: 'btn primary big', onclick: () => tracker.start(), disabled: tracker.status === 'starting' },
+          tracker.status === 'starting' ? 'Starting camera…' : 'Turn on camera to start',
+        );
+    overlay.append(
+      h(
+        'div',
+        { class: 'overlay-card' },
+        h('h2', null, 'Ready to hop?'),
+        h('p', null, 'Sign the letter on each crate before it reaches Hop. Three bumps and the run is over.'),
+        deckSelect,
+        startBtn,
+        tracker.status === 'error' ? h('p', { class: 'small error' }, tracker.error) : null,
+        settings.keyboardMode ? h('p', { class: 'small muted' }, 'Keyboard mode: press the letter (or Enter) to sign.') : null,
+        h('p', { class: 'small muted' }, `Best score: ${getBestScore()}`),
+      ),
+    );
+  }
+
+  function begin() {
+    overlay.hidden = true;
+    game.start();
+    canvas.focus();
+  }
+
+  function togglePause() {
+    if (game.state === 'playing') {
+      game.pause();
+      clear(overlay);
+      overlay.hidden = false;
+      overlay.append(
+        h(
+          'div',
+          { class: 'overlay-card' },
+          h('h2', null, 'Paused'),
+          h('button', { class: 'btn primary big', onclick: () => togglePause() }, 'Resume'),
+          h('p', { class: 'small muted' }, 'Space or Esc to pause/resume'),
+        ),
+      );
+    } else if (game.state === 'paused') {
+      overlay.hidden = true;
+      game.resume();
+    }
+  }
+
+  function showGameOver(r: RunnerResult) {
+    const best = getBestScore();
+    const newBest = r.score > best;
+    if (newBest) setBestScore(r.score);
+    const missedIds = [...new Set(r.missed.map((s) => s.id))];
+    setTimeout(() => {
+      clear(overlay);
+      overlay.hidden = false;
+      overlay.append(
+        h(
+          'div',
+          { class: 'overlay-card' },
+          h('h2', null, newBest ? 'New best score!' : 'Run over'),
+          h(
+            'div',
+            { class: 'big-stats' },
+            h('div', null, h('strong', null, String(r.score)), h('span', null, 'points')),
+            h('div', null, h('strong', null, String(r.cleared)), h('span', null, 'signs')),
+            h('div', null, h('strong', null, String(r.bestStreak)), h('span', null, 'best streak')),
+          ),
+          missedIds.length
+            ? h(
+                'div',
+                null,
+                h('p', { class: 'small muted' }, 'Signs that got past you:'),
+                h('div', { class: 'chips center' }, ...missedIds.map((id) => h('span', { class: 'chip static' }, r.missed.find((s) => s.id === id)!.label))),
+              )
+            : null,
+          h(
+            'div',
+            { class: 'row center' },
+            h('button', { class: 'btn primary big', onclick: () => begin() }, 'Play again'),
+            missedIds.length
+              ? h('a', { class: 'btn big', href: `#/practice?signs=${missedIds.join(',')}` }, 'Practice these')
+              : null,
+          ),
+        ),
+      );
+    }, 700);
+  }
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === ' ' || e.key === 'Escape') {
+      if (game.state === 'playing' || game.state === 'paused') {
+        e.preventDefault();
+        togglePause();
+      }
+    }
+  };
+  const onVisibility = () => {
+    if (document.hidden && game.state === 'playing') togglePause();
+  };
+  const onTracker = () => {
+    if (game.state === 'ready') showStart();
+  };
+
+  root.append(
+    topbar('play'),
+    h(
+      'main',
+      { class: 'play' },
+      h('div', { class: 'play-grid' }, stage, h('aside', { class: 'side' }, h('div', { class: 'card' }, card.el), h('div', { class: 'card' }, camera.el))),
+    ),
+  );
+
+  window.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('handhop:settings', onTracker);
+  const offStatus = tracker.onStatus(onTracker);
+  card.setTarget(null, 'Press Start to play');
+  game.state = 'ready';
+  hud.append(h('span', { class: 'hearts' }, '♥♥♥'), h('span', null, h('strong', null, '0'), ' pts'));
+  showStart();
+
+  return () => {
+    game.destroy();
+    session.destroy();
+    camera.destroy();
+    offStatus();
+    window.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('handhop:settings', onTracker);
+  };
+};
