@@ -1,4 +1,5 @@
 import { drawHop } from '../game/runner';
+import { FLIP_EVENT, FLIP_S, flipAngle } from '../recognition/easterEgg';
 import type { Screen } from '../main';
 import { createCameraView } from '../ui/cameraView';
 import { h } from '../ui/dom';
@@ -61,9 +62,26 @@ export const mountHome: Screen = (root) => {
   const ctx = mascot.getContext('2d')!;
   let raf = 0;
   const start = performance.now();
+  let flipAt: number | null = null;
+  const onFlip = () => {
+    flipAt ??= performance.now();
+  };
+  window.addEventListener(FLIP_EVENT, onFlip);
   const tick = (now: number) => {
     raf = requestAnimationFrame(tick);
     const t = (now - start) / 1000;
+    if (flipAt !== null) {
+      const u = (now - flipAt) / 1000 / FLIP_S;
+      if (u < 1) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, mascot.width, mascot.height);
+        ctx.setTransform(3, 0, 0, 3, 0, 0);
+        const lift = -Math.sin(u * Math.PI) * 70;
+        drawHop(ctx, 80, 148, { lift, vy: u < 0.5 ? -400 : 400, squash: 0, hurt: 0, phase: 0, t, running: false, spin: flipAngle(u) });
+        return;
+      }
+      flipAt = null;
+    }
     const cycle = t % 1.6;
     const lift = cycle < 0.7 ? -Math.sin((cycle / 0.7) * Math.PI) * 40 : 0;
     const squash = cycle >= 0.7 && cycle < 0.9 ? 1 - (cycle - 0.7) / 0.2 : 0;
@@ -77,6 +95,7 @@ export const mountHome: Screen = (root) => {
 
   return () => {
     cancelAnimationFrame(raf);
+    window.removeEventListener(FLIP_EVENT, onFlip);
     camera.destroy();
   };
 };

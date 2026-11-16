@@ -4,6 +4,9 @@ import { mountPlay } from './screens/play';
 import { mountPractice } from './screens/practice';
 import { mountSigns } from './screens/signs';
 import { mountTrain } from './screens/train';
+import { FLIP_EVENT, FlipTrigger, middleFingerScore } from './recognition/easterEgg';
+import { computeFeatures } from './recognition/features';
+import { tracker } from './vision/handTracker';
 import { clear } from './ui/dom';
 
 /** A screen renders into `root` and returns a cleanup function. */
@@ -28,6 +31,13 @@ function route() {
   window.scrollTo(0, 0);
   cleanup = screen(root, new URLSearchParams(query));
 }
+
+// 🤫
+const flip = new FlipTrigger();
+tracker.onFrame((frame, now) => {
+  const showing = !!frame && middleFingerScore(computeFeatures(frame)) > 0.6;
+  if (flip.update(showing, now)) window.dispatchEvent(new Event(FLIP_EVENT));
+});
 
 window.addEventListener('hashchange', route);
 route();

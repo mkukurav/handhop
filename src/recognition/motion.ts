@@ -14,10 +14,14 @@
  *
  * There's no face tracking yet, so "forehead"/"chin" are approximated by
  * height in the camera frame. All distances are in palm units.
+ *
+ * Each detector only looks at the latest stretch of frames where the hand is
+ * in the sign's handshape (`shapeRun`). Whatever the hand did before that,
+ * like being raised into place, can't spoil the match.
  */
 import type { HandFeatures } from './features';
 import { imagePoints } from './features';
-import { median, wrapAngle } from './math';
+import { dist, high, low, median, wrapAngle } from './math';
 import { type HandFrame, LM } from './types';
 
 interface P2 {
@@ -54,16 +58,33 @@ export interface ShapeMemberships {
 }
 
 export function shapeMemberships(f: HandFeatures): ShapeMemberships {
-  const s = f.straight;
-  const c = f.curled;
+  // Looser than the static-letter thresholds: a relaxed "flat" hand has a
+  // little bend in every finger, and moving hands blur the landmarks.
+  const up = (n: keyof HandFeatures['flex']) => low(f.flex[n], 0.9, 1.6);
+  const down = (n: keyof HandFeatures['flex']) => high(f.flex[n], 1.5, 2.2);
   return {
-    flat: Math.min(s.index, s.middle, s.ring, s.pinky),
-    fist: Math.min(c.index, c.middle, c.ring, c.pinky),
-    point: Math.min(s.index, c.middle, c.ring, c.pinky),
-    pinky: Math.min(s.pinky, c.index, c.middle, c.ring),
-    twoUp: Math.min(s.index, s.middle, c.ring, c.pinky),
-    ringPinkyDown: Math.min(c.ring, c.pinky),
+    flat: Math.min(up('index'), up('middle'), up('ring'), up('pinky')),
+    fist: Math.min(down('index'), down('middle'), down('ring'), down('pinky')),
+    point: Math.min(up('index'), down('middle'), down('ring'), down('pinky')),
+    pinky: Math.min(up('pinky'), down('index'), down('middle'), down('ring')),
+    twoUp: Math.min(up('index'), up('middle'), down('ring'), down('pinky')),
+    ringPinkyDown: Math.min(down('ring'), down('pinky')),
   };
+}
+
+/**
+ * Palm length on screen, corrected for tilt. When the hand tips toward the
+ * camera the wrist→knuckle line shrinks on screen, but the knuckle span
+ * doesn't (and vice versa), so we take whichever gives the larger estimate.
+ */
+function palmOnScreen(frame: HandFrame, img: { x: number; y: number }[]): number {
+  const w = frame.world;
+  const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const palmImg = d2(img[LM.WRIST], img[LM.MIDDLE_MCP]);
+  const spanImg = d2(img[LM.INDEX_MCP], img[LM.PINKY_MCP]);
+  const palmW = dist(w[LM.WRIST], w[LM.MIDDLE_MCP]) || 1e-6;
+  const spanW = dist(w[LM.INDEX_MCP], w[LM.PINKY_MCP]) || 1e-6;
+  return Math.max(palmImg, (spanImg * palmW) / spanW) || 1e-6;
 }
 
 export function makeSample(frame: HandFrame, f: HandFeatures): MotionSample {
@@ -75,7 +96,7 @@ export function makeSample(frame: HandFrame, f: HandFeatures): MotionSample {
     knuckle: p(LM.MIDDLE_MCP),
     indexTip: p(LM.INDEX_TIP),
     pinkyTip: p(LM.PINKY_TIP),
-    palm: f.palmSizeImage,
+    palm: palmOnScreen(frame, img),
     shape: shapeMemberships(f),
     pinch: Math.min(f.thumbTo.indexTip, f.thumbTo.middleTip),
   };
@@ -90,13 +111,50 @@ type Detector = (s: MotionSample[]) => boolean;
 const frac = (s: MotionSample[], pred: (x: MotionSample) => boolean) =>
   s.filter(pred).length / Math.max(1, s.length);
 
-/** Track of one point, in palm units. */
+/**
+ * Track of one point, in palm units, lightly smoothed so landmark jitter
+ * doesn't look like movement.
+ */
 function track(s: MotionSample[], pick: (x: MotionSample) => P2): P2[] {
   const palm = median(s.map((x) => x.palm)) || 1;
-  return s.map((x) => {
+  const raw = s.map((x) => {
     const p = pick(x);
     return { x: p.x / palm, y: p.y / palm };
   });
+  return raw.map((_, i) => {
+    const a = raw[Math.max(0, i - 1)];
+    const b = raw[i];
+    const c = raw[Math.min(raw.length - 1, i + 1)];
+    return { x: (a.x + 2 * b.x + c.x) / 4, y: (a.y + 2 * b.y + c.y) / 4 };
+  });
+}
+
+/** A frame counts as "in the handshape" above this membership. */
+const IN_SHAPE = 0.4;
+/** Short dropouts (blur, a bad frame) inside a run are forgiven. */
+const SHAPE_GAP_MS = 350;
+
+/**
+ * The latest stretch of samples where the hand is in `shape`. Brief dropouts
+ * are allowed; a longer one ends the run. Empty if the hand isn't in the
+ * shape now (or wasn't within the last SHAPE_GAP_MS).
+ */
+export function shapeRun(s: MotionSample[], shape: keyof ShapeMemberships): MotionSample[] {
+  let start = -1;
+  let lastIn = -1;
+  for (let i = s.length - 1; i >= 0; i--) {
+    if (s[i].shape[shape] <= IN_SHAPE) {
+      const since = lastIn >= 0 ? s[lastIn].t : s[s.length - 1].t;
+      if (since - s[i].t > SHAPE_GAP_MS) break;
+      continue;
+    }
+    if (lastIn < 0 && s[s.length - 1].t - s[i].t > SHAPE_GAP_MS) return [];
+    lastIn = i;
+    start = i;
+  }
+  if (start < 0) return [];
+  const run = s.slice(start);
+  return frac(run, (x) => x.shape[shape] > IN_SHAPE) >= 0.7 ? run : [];
 }
 
 /**
@@ -190,46 +248,115 @@ function isCircle(P: P2[]): boolean {
   const ys = P.map((p) => p.y);
   const w = Math.max(...xs) - Math.min(...xs);
   const h = Math.max(...ys) - Math.min(...ys);
-  if (w < 0.35 || h < 0.35) return false;
-  return Math.abs(totalTurning(P, 0.1)) >= 1.5 * Math.PI;
+  if (w < 0.3 || h < 0.3) return false;
+  return Math.abs(totalTurning(P, 0.08)) >= 1.25 * Math.PI;
+}
+
+/**
+ * Indices where the horizontal direction reverses by more than `hyst`
+ * (the corners of a Z). Only confirmed corners are returned.
+ */
+function xCorners(P: P2[], hyst: number): number[] {
+  const out: number[] = [];
+  let dir = 0;
+  let ext = 0;
+  for (let i = 1; i < P.length; i++) {
+    const dx = P[i].x - P[ext].x;
+    if (dir === 0) {
+      if (Math.abs(P[i].x - P[0].x) > hyst) {
+        dir = Math.sign(P[i].x - P[0].x);
+        ext = i;
+      }
+    } else if (dx * dir >= 0) {
+      ext = i;
+    } else if (Math.abs(dx) > hyst) {
+      out.push(ext);
+      dir = -dir;
+      ext = i;
+    }
+  }
+  return out;
+}
+
+/**
+ * Z: across, diagonally back-and-down, across again. We find the two corners
+ * of the diagonal, then check there's a mostly-level stroke of enough length
+ * just before the first corner and just after the second. Anything before
+ * the top stroke (like raising the hand) is ignored.
+ */
+function detectZ(s: MotionSample[]): boolean {
+  const run = shapeRun(s, 'point');
+  if (run.length < 10) return false;
+  const P = track(run, (x) => x.indexTip);
+  const corners = xCorners(P, 0.2);
+  const STROKE = 0.4;
+  const level = (dx: number, dy: number) => Math.abs(dy) <= Math.max(0.3, 0.7 * Math.abs(dx));
+  for (let n = 0; n + 1 < corners.length; n++) {
+    const i1 = corners[n];
+    const i2 = corners[n + 1];
+    const t1 = P[i1];
+    const t2 = P[i2];
+    const diag = { x: t2.x - t1.x, y: t2.y - t1.y };
+    if (Math.abs(diag.x) < 0.3 || diag.y < 0.3) continue; // the diagonal goes down
+    const across = -Math.sign(diag.x); // top and bottom strokes go the other way
+    // Top stroke: nearest earlier point far enough back along x.
+    const floor = n > 0 ? corners[n - 1] : 0;
+    let top = false;
+    for (let a = i1 - 1; a >= floor; a--) {
+      const dx = t1.x - P[a].x;
+      if (dx * across >= STROKE) {
+        top = level(dx, t1.y - P[a].y);
+        break;
+      }
+    }
+    if (!top) continue;
+    // Bottom stroke: first later point far enough along x.
+    for (let c = i2 + 1; c < P.length; c++) {
+      const dx = P[c].x - t2.x;
+      if (dx * across >= STROKE) {
+        if (level(dx, P[c].y - t2.y)) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * J: the pinky tip goes down, then hooks sideways. Most of a J is a wrist
+ * twist, so the drop can be short. Either hand, either hook direction.
+ */
+function detectJ(s: MotionSample[]): boolean {
+  const run = shapeRun(s, 'pinky');
+  if (run.length < 8) return false;
+  const P = track(run, (x) => x.pinkyTip);
+  let top = 0;
+  for (let k = 1; k < P.length - 1; k++) {
+    if (P[k].y < P[top].y) {
+      top = k;
+      continue;
+    }
+    const descent = P[k].y - P[top].y;
+    if (descent < 0.3) continue;
+    if (Math.abs(P[k].x - P[top].x) > 1.2 * descent) continue; // the stem is mostly downward
+    let hook = 0;
+    for (let i = k + 1; i < P.length; i++) {
+      if (P[i].y > P[k].y + 0.15) break; // still going down, so k isn't the bottom yet
+      hook = Math.max(hook, Math.abs(P[i].x - P[k].x));
+    }
+    if (hook >= 0.2) return true;
+  }
+  return false;
 }
 
 export const MOTION_DETECTORS: Record<string, Detector> = {
-  Z: (s) => {
-    if (s.length < 10 || frac(s, (x) => x.shape.point > 0.5) < 0.6) return false;
-    const strokes = strokesByX(track(s, (x) => x.indexTip), 0.25);
-    for (let i = 0; i + 2 < strokes.length; i++) {
-      const [a, b, c] = [strokes[i], strokes[i + 1], strokes[i + 2]];
-      if (Math.abs(a.x) < 0.5 || Math.abs(b.x) < 0.35 || Math.abs(c.x) < 0.5) continue;
-      if (b.y < 0.35) continue; // the diagonal goes down
-      if (Math.abs(a.y) > Math.abs(a.x) * 0.8) continue; // top stroke mostly horizontal
-      if (Math.abs(c.y) > Math.abs(c.x) * 0.8) continue; // bottom stroke mostly horizontal
-      return true;
-    }
-    return false;
-  },
-
-  J: (s) => {
-    if (s.length < 8 || frac(s, (x) => x.shape.pinky > 0.4) < 0.5) return false;
-    const P = track(s, (x) => x.pinkyTip);
-    // Lowest point = bottom of the J.
-    let k = 0;
-    P.forEach((p, i) => {
-      if (p.y > P[k].y) k = i;
-    });
-    if (k < 3 || k > P.length - 3) return false;
-    let top = 0;
-    for (let i = 0; i <= k; i++) if (P[i].y < P[top].y) top = i;
-    const descent = P[k].y - P[top].y;
-    const drift = Math.abs(P[k].x - P[top].x);
-    let hook = 0;
-    for (let i = k; i < P.length; i++) hook = Math.max(hook, Math.abs(P[i].x - P[k].x));
-    return descent >= 0.4 && drift < descent && hook >= 0.2;
-  },
+  Z: detectZ,
+  J: detectJ,
 
   yes: (s) => {
-    if (s.length < 10 || frac(s, (x) => x.shape.fist > 0.5) < 0.6) return false;
-    const P = track(s, (x) => x.knuckle);
+    const run = shapeRun(s, 'fist');
+    if (run.length < 10) return false;
+    const P = track(run, (x) => x.knuckle);
     const ys = P.map((p) => p.y);
     const xs = P.map((p) => p.x);
     const yRange = Math.max(...ys) - Math.min(...ys);
@@ -248,30 +375,44 @@ export const MOTION_DETECTORS: Record<string, Detector> = {
   },
 
   hello: (s) => {
-    if (s.length < 8 || frac(s, (x) => x.shape.flat > 0.5) < 0.6) return false;
-    const m = moveToEnd(track(s, (x) => x.knuckle));
-    const startY = s[m.from].knuckle.y; // 0 = top of the camera frame
-    return Math.abs(m.dx) >= 0.9 && Math.abs(m.dx) > 1.3 * Math.abs(m.dy) && startY < 0.6;
+    const run = shapeRun(s, 'flat');
+    if (run.length < 8) return false;
+    const m = moveToEnd(track(run, (x) => x.knuckle));
+    const startY = run[m.from].knuckle.y; // 0 = top of the camera frame
+    return Math.abs(m.dx) >= 0.7 && Math.abs(m.dx) >= 0.9 * Math.abs(m.dy) && startY < 0.65;
   },
 
   thank_you: (s) => {
-    if (s.length < 8 || frac(s, (x) => x.shape.flat > 0.5) < 0.6) return false;
-    const m = moveToEnd(track(s, (x) => x.knuckle));
-    const grew = s[s.length - 1].palm / s[m.from].palm; // > 1 when moving toward the camera
-    const forwardAndDown = m.dy >= 0.25 && grew >= 1.2;
-    const down = m.dy >= 0.5;
-    return (down || forwardAndDown) && m.dy > Math.abs(m.dx);
+    const run = shapeRun(s, 'flat');
+    if (run.length < 8) return false;
+    const m = moveToEnd(track(run, (x) => x.knuckle));
+    const grew = run[run.length - 1].palm / run[m.from].palm; // > 1 when moving toward the camera
+    const forwardAndDown = m.dy >= 0.2 && grew >= 1.15;
+    const down = m.dy >= 0.4;
+    return (down || forwardAndDown) && m.dy > 0.8 * Math.abs(m.dx);
   },
 
   please: (s) => {
-    if (s.length < 12 || frac(s, (x) => x.shape.flat > 0.5) < 0.6) return false;
-    return isCircle(track(s, (x) => x.knuckle));
+    const run = shapeRun(s, 'flat');
+    return run.length >= 10 && isCircle(track(run, (x) => x.knuckle));
   },
 
   sorry: (s) => {
-    if (s.length < 12 || frac(s, (x) => x.shape.fist > 0.5) < 0.6) return false;
-    return isCircle(track(s, (x) => x.knuckle));
+    const run = shapeRun(s, 'fist');
+    return run.length >= 10 && isCircle(track(run, (x) => x.knuckle));
   },
+};
+
+/** Which landmark each motion sign is drawn with (for the on-camera trail). */
+export const MOTION_LANDMARK: Record<string, number> = {
+  J: LM.PINKY_TIP,
+  Z: LM.INDEX_TIP,
+  yes: LM.MIDDLE_MCP,
+  no: LM.INDEX_TIP,
+  hello: LM.MIDDLE_MCP,
+  thank_you: LM.MIDDLE_MCP,
+  please: LM.MIDDLE_MCP,
+  sorry: LM.MIDDLE_MCP,
 };
 
 /** The handshape each motion sign starts from, so the UI can say "good, now move". */
@@ -286,9 +427,9 @@ export const MOTION_START_SHAPE: Record<string, keyof ShapeMemberships> = {
   sorry: 'fist',
 };
 
-const WINDOW_MS = 2000;
+const WINDOW_MS = 2500;
 /** If the hand disappears for this long, forget the motion so far. */
-const LOST_HAND_MS = 400;
+const LOST_HAND_MS = 500;
 
 export class MotionTracker {
   private samples: MotionSample[] = [];
