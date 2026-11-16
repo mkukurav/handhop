@@ -19,12 +19,19 @@ const JUMP_V = 640; // ≈120 px high, ≈0.75 s in the air
 const BLOCK_H = 70;
 const LIVES = 3;
 
-/** Tuning knobs for difficulty. */
-export const RUNNER_TUNING = {
-  startSpeed: 80, // px/s → about 5 s per crate at the start
-  maxSpeed: 180,
-  speedUpPerClear: 1.04,
-  spacing: 400, // px between crates
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+/**
+ * Difficulty = how fast the level moves. Time per crate ≈ spacing / speed.
+ * Speed is in px/s (the world is 960 px wide) and grows with every cleared crate.
+ */
+export const DIFFICULTIES: Record<
+  Difficulty,
+  { label: string; blurb: string; startSpeed: number; maxSpeed: number; speedUpPerClear: number; spacing: number }
+> = {
+  easy: { label: 'Easy', blurb: 'about 7 seconds per sign', startSpeed: 58, maxSpeed: 120, speedUpPerClear: 1.03, spacing: 420 },
+  normal: { label: 'Normal', blurb: 'about 5 seconds per sign', startSpeed: 80, maxSpeed: 180, speedUpPerClear: 1.04, spacing: 400 },
+  hard: { label: 'Hard', blurb: 'about 3 seconds per sign', startSpeed: 125, maxSpeed: 280, speedUpPerClear: 1.05, spacing: 380 },
 };
 
 interface Block {
@@ -67,6 +74,8 @@ export interface RunnerResult extends RunnerStats {
 export interface RunnerEvents {
   onTarget(sign: SignDef | null): void;
   onStats(stats: RunnerStats): void;
+  /** A crate reached Hop without being signed. */
+  onMiss(sign: SignDef): void;
   onGameOver(result: RunnerResult): void;
 }
 
@@ -81,7 +90,8 @@ export class RunnerGame {
   private time = 0;
   private scrollX = 0;
   private shake = 0;
-  private speed = RUNNER_TUNING.startSpeed;
+  private tuning = DIFFICULTIES.normal;
+  private speed = DIFFICULTIES.normal.startSpeed;
   private untilSpawn = 0;
   private bag: SignDef[] = [];
   private lastSign: SignDef | null = null;
@@ -110,6 +120,10 @@ export class RunnerGame {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  setDifficulty(d: Difficulty) {
+    this.tuning = DIFFICULTIES[d];
+  }
+
   setDeck(deck: SignDef[]) {
     this.deck = deck;
     this.bag = [];
@@ -123,11 +137,11 @@ export class RunnerGame {
     this.lastSign = null;
     this.missed = [];
     this.target = null;
-    this.speed = RUNNER_TUNING.startSpeed;
+    this.speed = this.tuning.startSpeed;
     this.stats = { score: 0, streak: 0, bestStreak: 0, lives: LIVES, cleared: 0 };
     this.hop = { lift: 0, vy: 0, squash: 0, hurt: 0, phase: 0 };
     this.spawnBlock(WORLD_W + 20);
-    this.untilSpawn = RUNNER_TUNING.spacing;
+    this.untilSpawn = this.tuning.spacing;
     this.state = 'playing';
     this.ev.onStats({ ...this.stats });
     this.updateTarget();
@@ -167,7 +181,7 @@ export class RunnerGame {
     if (s.streak > 0 && s.streak % 5 === 0) {
       this.floaters.push({ x: HOP_X, y: GROUND - 120, text: `${s.streak} in a row!`, life: 1.4, color: '#1aa39a' });
     }
-    this.speed = Math.min(RUNNER_TUNING.maxSpeed, this.speed * RUNNER_TUNING.speedUpPerClear);
+    this.speed = Math.min(this.tuning.maxSpeed, this.speed * this.tuning.speedUpPerClear);
     sfx.correct();
     this.ev.onStats({ ...s });
     this.updateTarget();
@@ -222,7 +236,7 @@ export class RunnerGame {
     this.untilSpawn -= dx;
     if (this.untilSpawn <= 0) {
       this.spawnBlock(WORLD_W + 20);
-      this.untilSpawn += RUNNER_TUNING.spacing;
+      this.untilSpawn += this.tuning.spacing;
     }
 
     for (const b of this.blocks) {
@@ -276,6 +290,7 @@ export class RunnerGame {
     this.hop.hurt = 0.9;
     this.shake = 10;
     sfx.bump();
+    this.ev.onMiss(b.sign);
     this.ev.onStats({ ...s });
     if (s.lives <= 0) {
       this.state = 'over';

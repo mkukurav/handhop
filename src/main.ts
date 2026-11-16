@@ -2,6 +2,7 @@ import './style.css';
 import { mountHome } from './screens/home';
 import { mountPlay } from './screens/play';
 import { mountPractice } from './screens/practice';
+import { mountSigns } from './screens/signs';
 import { mountTrain } from './screens/train';
 import { clear } from './ui/dom';
 
@@ -11,6 +12,7 @@ export type Screen = (root: HTMLElement, params: URLSearchParams) => () => void;
 const ROUTES: Record<string, Screen> = {
   '': mountHome,
   practice: mountPractice,
+  signs: mountSigns,
   play: mountPlay,
   train: mountTrain,
 };

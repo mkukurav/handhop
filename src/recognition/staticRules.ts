@@ -136,6 +136,7 @@ export const LETTER_RULES: Record<string, LetterRule> = {
   X: (f) => [
     high(f.tipFlex.index, 1.0, 1.6), // hooked at the end
     low(f.baseFlex.index, 0.8, 1.2), // but the knuckle stays up
+    high(f.baseFlex.middle, 1.0, 1.4), // other fingers fisted from the knuckle (unlike E)
     f.curled.middle,
     f.curled.ring,
     f.curled.pinky,

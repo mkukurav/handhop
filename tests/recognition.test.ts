@@ -4,7 +4,7 @@ import { KnnModel, knnFeatures } from '../src/recognition/knn';
 import { TargetMatcher } from '../src/recognition/matcher';
 import { countReversals, MOTION_DETECTORS, makeSample, strokesByX, totalTurning } from '../src/recognition/motion';
 import type { RecognitionResult } from '../src/recognition/recognizer';
-import { getSign } from '../src/recognition/signs';
+import { getSign, STATIC_LETTER_IDS } from '../src/recognition/signs';
 import { scoreLetters } from '../src/recognition/staticRules';
 import { curled, type HandPose, makeHand, POSES, straight, THUMB } from './syntheticHand';
 
@@ -41,7 +41,7 @@ describe('features', () => {
 });
 
 describe('rule-based letters', () => {
-  for (const letter of ['A', 'B', 'I', 'L', 'Y', 'U', 'V', 'W', 'X', 'H', 'G']) {
+  for (const letter of STATIC_LETTER_IDS) {
     it(`recognises a synthetic ${letter}`, () => {
       const preds = scoreLetters(computeFeatures(makeHand(POSES[letter])));
       expect(preds[0].label, JSON.stringify(preds.slice(0, 3))).toBe(letter);

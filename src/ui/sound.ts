@@ -31,6 +31,10 @@ export const sfx = {
   jump() {
     tone(320, 0.22, 'square', 0.06, 720);
   },
+  wrong() {
+    tone(220, 0.16, 'square', 0.05);
+    setTimeout(() => tone(170, 0.22, 'square', 0.05), 110);
+  },
   bump() {
     tone(180, 0.3, 'sawtooth', 0.08, 70);
   },

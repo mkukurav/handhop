@@ -58,6 +58,14 @@ export function openSettings() {
       h('span', null, h('strong', null, label), h('span', { class: 'small muted' }, help)),
     );
 
+  const difficulty = h(
+    'select',
+    { onchange: (e: Event) => saveSettings({ difficulty: (e.target as HTMLSelectElement).value as typeof settings.difficulty }) },
+    h('option', { value: 'easy' }, 'Easy (about 7 seconds per sign)'),
+    h('option', { value: 'normal' }, 'Normal (about 5 seconds per sign)'),
+    h('option', { value: 'hard' }, 'Hard (about 3 seconds per sign)'),
+  );
+  difficulty.value = settings.difficulty;
   const thresholdOut = h('output', null, settings.threshold.toFixed(2));
   const dialog = h(
     'dialog',
@@ -86,6 +94,7 @@ export function openSettings() {
         }),
         h('span', { class: 'small muted' }, 'Higher = the sign must match more closely to count.'),
       ),
+      h('label', { class: 'field' }, h('strong', null, 'Game difficulty'), difficulty, h('span', { class: 'small muted' }, 'Harder = the level moves faster.')),
       toggle('keyboardMode', 'Keyboard mode', 'Press the letter key (or Enter) to fake a correct sign. For testing without a camera.'),
       toggle('showDebug', 'Show recognition details', 'Shows what the recogniser sees and its scores.'),
       toggle('sound', 'Sound effects', ''),

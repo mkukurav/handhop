@@ -12,7 +12,7 @@ import { createTargetCard } from '../ui/targetCard';
 export const mountPractice: Screen = (root, params) => {
   const customIds = params.get('signs');
   const customDeck: Deck | null = customIds
-    ? { id: 'custom', name: 'Missed signs', signs: customIds.split(',').map(getSign) }
+    ? { id: 'custom', name: customIds.includes(',') ? 'Missed signs' : `Just “${getSign(customIds).label}”`, signs: customIds.split(',').map(getSign) }
     : null;
   let deck: Deck = customDeck ?? getDeck(params.get('deck') ?? 'alphabet');
 
@@ -27,13 +27,23 @@ export const mountPractice: Screen = (root, params) => {
   const keyboardHint = h('p', { class: 'small muted keyboard-hint' });
   const deckRow = h('div', { class: 'chips', role: 'tablist' });
 
+  let lastStatus = '';
   const session = createSignSession({
     holdMs: 600,
-    onState: (state, result) => card.setState(state, result),
+    onState: (state, result) => {
+      card.setState(state, result);
+      // Flash red once each time the learner settles on a wrong sign.
+      if (state.status === 'wrong' && lastStatus !== 'wrong') {
+        camera.flash('bad');
+        sfx.wrong();
+      }
+      lastStatus = state.status;
+    },
     onMatch: () => {
       stats.correct++;
       stats.streak++;
       sfx.correct();
+      camera.flash('good');
       card.showCorrect();
       renderStats();
       session.setTarget(null);
@@ -94,7 +104,12 @@ export const mountPractice: Screen = (root, params) => {
     h(
       'main',
       { class: 'practice' },
-      h('div', { class: 'page-head' }, h('h1', null, 'Practice'), deckRow),
+      h(
+        'div',
+        { class: 'page-head' },
+        h('div', { class: 'row between' }, h('h1', null, 'Practice'), h('a', { class: 'btn small', href: '#/signs' }, 'Browse all signs')),
+        deckRow,
+      ),
       h(
         'div',
         { class: 'practice-grid' },
@@ -136,6 +151,7 @@ export const mountPractice: Screen = (root, params) => {
   return () => {
     clearTimeout(advanceTimer);
     session.destroy();
+    card.destroy();
     camera.destroy();
     window.removeEventListener('handhop:settings', onSettings);
   };

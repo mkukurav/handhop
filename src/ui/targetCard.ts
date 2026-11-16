@@ -7,6 +7,7 @@ import type { RecognitionResult } from '../recognition/recognizer';
 import type { SignDef } from '../recognition/signs';
 import { createHoldRing } from './cameraView';
 import { h } from './dom';
+import { createSignDemo } from './signDemo';
 
 const STATUS_TEXT: Record<string, (s: SignDef) => string> = {
   idle: () => '',
@@ -24,17 +25,15 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
   const badge = h('span', { class: 'badge' });
   const status = h('div', { class: 'target-status', 'aria-live': 'polite' });
   const how = h('p', { class: 'target-how' });
-  const howToggle = h(
-    'button',
-    {
-      class: 'link',
-      onclick: () => {
-        how.hidden = !how.hidden;
-        howToggle.textContent = how.hidden ? 'Show how' : 'Hide how';
-      },
-    },
-    'Show how',
-  );
+  const demo = createSignDemo();
+  // Picture (or animation) of the sign + the written description.
+  const howBox = h('div', { class: 'target-howbox' }, demo.el, how);
+  const setHowVisible = (visible: boolean) => {
+    howBox.hidden = !visible;
+    howToggle.textContent = visible ? 'Hide how' : 'Show me how';
+    demo.setActive(visible);
+  };
+  const howToggle = h('button', { class: 'link', onclick: () => setHowVisible(!!howBox.hidden) }, 'Show me how');
   const debug = h('div', { class: 'debug-line' });
   const el = h(
     'div',
@@ -43,11 +42,10 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
     h('div', { class: 'target-ring' }, ring.el, glyph),
     status,
     howToggle,
-    how,
+    howBox,
     debug,
   );
-  how.hidden = !opts.showHow;
-  howToggle.textContent = how.hidden ? 'Show how' : 'Hide how';
+  setHowVisible(!!opts.showHow);
 
   let current: SignDef | null = null;
 
@@ -63,6 +61,7 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
       badge.textContent = sign ? (sign.kind === 'motion' ? 'move' : 'hold') : '';
       badge.className = `badge ${sign?.kind ?? ''}`;
       how.textContent = sign?.how ?? '';
+      demo.setSign(sign);
       status.textContent = sign ? STATUS_TEXT.trying(sign) : idleText;
       ring.set(0, 'neutral');
     },
@@ -90,6 +89,9 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
       } else {
         debug.textContent = '';
       }
+    },
+    destroy() {
+      demo.destroy();
     },
     showCorrect() {
       el.classList.add('correct');

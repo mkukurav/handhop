@@ -19,6 +19,8 @@ const TIPS = new Set([4, 8, 12, 16, 20]);
 
 export interface CameraView {
   el: HTMLElement;
+  /** Big green ✓ flash, or red ✕ flash with a shake. */
+  flash(kind: 'good' | 'bad'): void;
   destroy(): void;
 }
 
@@ -27,7 +29,8 @@ export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
   const msg = h('div', { class: 'camera-msg' });
   const hint = h('div', { class: 'camera-hint' }, 'Show your hand to the camera');
   const fps = h('div', { class: 'camera-fps' });
-  const stage = h('div', { class: 'camera-stage' }, tracker.video, canvas, hint, fps, msg);
+  const flashEl = h('div', { class: 'camera-flash', 'aria-hidden': 'true' });
+  const stage = h('div', { class: 'camera-stage' }, tracker.video, canvas, hint, fps, flashEl, msg);
   const el = h('div', { class: `camera${opts.compact ? ' compact' : ''}` }, stage);
   const ctx = canvas.getContext('2d')!;
   let lastHandAt = performance.now();
@@ -94,6 +97,15 @@ export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
 
   return {
     el,
+    flash(kind) {
+      flashEl.textContent = kind === 'good' ? '✓' : '✕';
+      // Remove + force reflow so the animation restarts even if it's mid-flight.
+      flashEl.classList.remove('good', 'bad');
+      stage.classList.remove('shake');
+      void flashEl.offsetWidth;
+      flashEl.classList.add(kind);
+      if (kind === 'bad') stage.classList.add('shake');
+    },
     destroy() {
       offStatus();
       offFrame();

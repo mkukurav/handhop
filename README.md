@@ -14,7 +14,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 and click **Turn on camera**. The camera needs `localhost` or HTTPS. The first load downloads the ~7.5 MB hand model from Google, and after that the browser caches it.
+Then open http://localhost:5173 in Chrome (or another regular browser) and click **Turn on camera**. The camera needs `localhost` or HTTPS, and embedded preview panes may block it. The first load downloads the ~7.5 MB hand model from Google, and after that the browser caches it.
 
 Other commands:
 
@@ -29,8 +29,8 @@ No camera handy? Open Settings (⚙︎) and turn on **Keyboard mode**: pressing 
 
 | Screen | What it does |
 | --- | --- |
-| **Practice** | Shows one letter/sign at a time with a hold ring, gives right/wrong feedback, and auto-advances. Decks: Alphabet, Basic signs, Look-alikes (A S T M N E U V R), Everything, plus "Missed signs" from a game. |
-| **Play** | The runner. Crates roll toward Hop, and signing the highlighted crate's letter makes Hop jump and smash it. You get 3 hearts, speed ramps up as you clear crates, and the game-over screen links to practice for the signs you missed. |
+| **Practice** | Shows one letter/sign at a time with a picture of the handshape (animated for motion signs), a hold ring, and right/wrong feedback: a green ✓ flash over the camera when correct, a red ✕ flash and shake when wrong. Decks: Alphabet, Basic signs, Look-alikes (A S T M N E U V R), Everything, plus "Missed signs" from a game. **Browse all signs** opens a gallery of every sign; click one to practice it. |
+| **Play** | The runner. Crates roll toward Hop, and signing the highlighted crate's letter makes Hop jump and smash it. You get 3 hearts, and the game-over screen links to practice for the signs you missed. Difficulty (Easy / Normal / Hard) sets how fast the level moves: about 7, 5 or 3 seconds per sign at the start, speeding up as you clear crates. Best scores are kept per difficulty. |
 | **Train** | The lab. Record 30-frame samples per letter for a k-NN model, watch the live scores from both recognizers, see detected motion signs, and inspect the raw hand measurements. Export and import samples as JSON. |
 
 Signs covered: all 26 letters (J and Z use motion) and *hello, thank you, please, sorry, yes, no*.
@@ -58,6 +58,7 @@ This is a first pass. The unit tests check that the geometry and rules point the
 - **J and Z thresholds are guesses.** Try them on the Train screen; the *Motion signs* log shows when they fire.
 - **Word signs are rough approximations without face/body tracking.** Adding MediaPipe's Face Landmarker would let *hello*, *thank you*, *please*, and *sorry* check location properly.
 - **Only one hand is tracked** (`numHands: 1`).
+- **The sign pictures are drawn by code from a simple hand model** (`src/hand/handModel.ts`), not traced from reference photos. They've been checked by eye only, so have a fluent signer review them, especially M, N, T, E and the word signs. Each pose is a few numbers and easy to adjust.
 
 ## Pooling training data (for the "works for someone else" goal)
 
@@ -83,10 +84,11 @@ src/
     knn.ts                trainable classifier + import/export
     recognizer.ts         combines the above per frame
     matcher.ts            "did they sign the target?" (hold timing)
-  game/runner.ts          canvas runner game + Hop the mascot
-  screens/                home, practice, play, train
-  ui/                     camera view, target card, settings, sounds
-tests/                    synthetic hand model + recognition tests
+  hand/handModel.ts       kinematic hand + one pose per sign (drives pictures AND tests)
+  game/runner.ts          canvas runner game + Hop the mascot + difficulty presets
+  screens/                home, practice, signs (gallery), play, train
+  ui/                     camera view, target card, hand drawing, sign demos, settings, sounds
+tests/                    fake camera frames from the hand model + recognition tests
 ```
 
 ## Ideas for next iterations

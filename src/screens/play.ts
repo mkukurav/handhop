@@ -1,5 +1,5 @@
-import { getBestScore, setBestScore, settings } from '../app';
-import { type RunnerResult, RunnerGame } from '../game/runner';
+import { getBestScore, saveSettings, setBestScore, settings } from '../app';
+import { DIFFICULTIES, type Difficulty, type RunnerResult, RunnerGame } from '../game/runner';
 import type { Screen } from '../main';
 import { DECKS, getDeck } from '../recognition/signs';
 import { tracker } from '../vision/handTracker';
@@ -7,6 +7,7 @@ import { createCameraView } from '../ui/cameraView';
 import { append, clear, h } from '../ui/dom';
 import { topbar } from '../ui/shell';
 import { createSignSession } from '../ui/signSession';
+import { sfx } from '../ui/sound';
 import { createTargetCard } from '../ui/targetCard';
 
 /** The runner game: sign the letter on each crate to make Hop jump it. */
@@ -34,15 +35,25 @@ export const mountPlay: Screen = (root, params) => {
         s.streak >= 2 ? h('span', { class: 'streak' }, `🔥 ${s.streak}`) : null,
       ]);
     },
+    onMiss: () => camera.flash('bad'),
     onGameOver: (r) => showGameOver(r),
   });
+  game.setDifficulty(settings.difficulty);
 
+  let lastStatus = '';
   const session = createSignSession({
     holdMs: 300, // shorter than Practice so the game feels responsive
     active: () => game.state === 'playing',
-    onState: (state, result) => card.setState(state, result),
+    onState: (state, result) => {
+      card.setState(state, result);
+      if (state.status === 'wrong' && lastStatus !== 'wrong') {
+        camera.flash('bad');
+        sfx.wrong();
+      }
+      lastStatus = state.status;
+    },
     onMatch: () => {
-      game.signCorrect();
+      if (game.signCorrect()) camera.flash('good');
     },
   });
 
@@ -71,6 +82,25 @@ export const mountPlay: Screen = (root, params) => {
         ),
       ),
     );
+    const difficultySelect = h(
+      'div',
+      { class: 'chips center' },
+      ...(Object.keys(DIFFICULTIES) as Difficulty[]).map((d) =>
+        h(
+          'button',
+          {
+            class: `chip${d === settings.difficulty ? ' active' : ''}`,
+            title: DIFFICULTIES[d].blurb,
+            onclick: () => {
+              saveSettings({ difficulty: d });
+              game.setDifficulty(d);
+              showStart();
+            },
+          },
+          DIFFICULTIES[d].label,
+        ),
+      ),
+    );
     const startBtn = canStart()
       ? h('button', { class: 'btn primary big', onclick: () => begin() }, 'Start')
       : h(
@@ -83,12 +113,17 @@ export const mountPlay: Screen = (root, params) => {
         'div',
         { class: 'overlay-card' },
         h('h2', null, 'Ready to hop?'),
-        h('p', null, 'Sign the letter on each crate before it reaches Hop. Three bumps and the run is over.'),
-        deckSelect,
+        h('p', { class: 'small' }, 'Sign the letter on each crate before it reaches Hop. Three bumps and the run is over.'),
+        h('div', { class: 'option-row' }, h('span', { class: 'option-label' }, 'Signs'), deckSelect),
+        h('div', { class: 'option-row' }, h('span', { class: 'option-label' }, 'Speed'), difficultySelect),
+        h(
+          'p',
+          { class: 'small muted' },
+          `${DIFFICULTIES[settings.difficulty].label}: ${DIFFICULTIES[settings.difficulty].blurb}, getting faster as you go. Best score: ${getBestScore()}`,
+        ),
         startBtn,
         tracker.status === 'error' ? h('p', { class: 'small error' }, tracker.error) : null,
         settings.keyboardMode ? h('p', { class: 'small muted' }, 'Keyboard mode: press the letter (or Enter) to sign.') : null,
-        h('p', { class: 'small muted' }, `Best score: ${getBestScore()}`),
       ),
     );
   }
@@ -172,6 +207,7 @@ export const mountPlay: Screen = (root, params) => {
     if (document.hidden && game.state === 'playing') togglePause();
   };
   const onTracker = () => {
+    game.setDifficulty(settings.difficulty); // may have been changed in Settings
     if (game.state === 'ready') showStart();
   };
 
@@ -196,6 +232,7 @@ export const mountPlay: Screen = (root, params) => {
   return () => {
     game.destroy();
     session.destroy();
+    card.destroy();
     camera.destroy();
     offStatus();
     window.removeEventListener('keydown', onKey);
