@@ -31,7 +31,7 @@ No camera handy? Open Settings (⚙︎) and turn on **Keyboard mode**: pressing 
 | --- | --- |
 | **Practice** | Shows one letter/sign at a time with a picture of the handshape (animated for motion signs), a hold ring, and right/wrong feedback: a green ✓ flash over the camera when correct, a red ✕ flash and shake when wrong. Decks: Alphabet, Basic signs, Look-alikes (A S T M N E U V R), Everything, plus "Missed signs" from a game. **Browse all signs** opens a gallery of every sign; click one to practice it. |
 | **Play** | The runner. Crates roll toward Hop, and signing the highlighted crate's letter makes Hop jump and smash it. You get 3 hearts, and the game-over screen links to practice for the signs you missed. Difficulty (Easy / Normal / Hard) sets how fast the level moves: about 7, 5 or 3 seconds per sign at the start, speeding up as you clear crates. Best scores are kept per difficulty. |
-| **Train** | The lab. Record 30-frame samples per letter for a k-NN model, watch the live scores from both recognizers, see detected motion signs, and inspect the raw hand measurements. Export and import samples as JSON. |
+| **Train** | The lab. Record 30-frame samples per letter for a k-NN model, watch the live scores from both recognizers, see detected motion signs, and inspect the raw hand measurements. Export and import samples as JSON. J and Z are movements, so selecting them opens a live tester with a fingertip trail and a detection count instead of recording. |
 
 Signs covered: all 26 letters (J and Z use motion) and *hello, thank you, please, sorry, yes, no*.
 
@@ -48,6 +48,7 @@ webcam → MediaPipe Hand Landmarker (21 3D points per hand, ~30 fps, in-browser
 - **Rules (default).** These work with no training data. Each letter is a list of fuzzy conditions such as "index straight", "thumb tip between the index and middle fingers", or "pointing sideways", combined with a geometric mean. They're tuned by hand in `src/recognition/staticRules.ts`.
 - **Trained model (k-NN).** It's fed by the Train screen. In **Auto** mode it takes over once it has samples for 12 or more letters. You can also force either recognizer in Settings.
 - **Motion signs.** These look for patterns in the last 2 seconds of fingertip and knuckle paths. Z is across, diagonal back-and-down, across. J is down, then a hook. *Yes* is a nodding fist. *Please* and *sorry* are circles. There's no face tracking yet, so "at the forehead/chin" is approximated by height in the frame.
+- **Handshape runs.** Each motion detector only looks at the latest stretch of frames where your hand is in the sign's handshape, so raising your hand into place first doesn't spoil the match. A yellow trail on the camera shows the tracked fingertip during motion signs.
 - **Matching.** Static signs must be held: 600 ms in Practice, 300 ms in the game. A motion sign counts as soon as its detector fires, and only the current target's detector runs.
 
 ## Honest status / known gaps

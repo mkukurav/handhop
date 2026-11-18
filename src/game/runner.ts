@@ -9,6 +9,7 @@
 import type { SignDef } from '../recognition/signs';
 import { shuffle } from '../ui/dom';
 import { sfx } from '../ui/sound';
+import { FLIP_S, flipAngle } from '../recognition/easterEgg';
 
 export const WORLD_W = 960;
 export const WORLD_H = 400;
@@ -100,6 +101,8 @@ export class RunnerGame {
   private floaters: Floater[] = [];
   private target: Block | null = null;
   private hop = { lift: 0, vy: 0, squash: 0, hurt: 0, phase: 0 };
+  /** Seconds into a backflip, or null when not flipping. */
+  private flipT: number | null = null;
   private stats: RunnerStats = { score: 0, streak: 0, bestStreak: 0, lives: LIVES, cleared: 0 };
   private missed: SignDef[] = [];
 
@@ -140,6 +143,7 @@ export class RunnerGame {
     this.speed = this.tuning.startSpeed;
     this.stats = { score: 0, streak: 0, bestStreak: 0, lives: LIVES, cleared: 0 };
     this.hop = { lift: 0, vy: 0, squash: 0, hurt: 0, phase: 0 };
+    this.flipT = null;
     this.spawnBlock(WORLD_W + 20);
     this.untilSpawn = this.tuning.spacing;
     this.state = 'playing';
@@ -160,6 +164,15 @@ export class RunnerGame {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+  }
+
+  /** Easter egg: Hop does a backflip. Purely for show, it doesn't clear crates. */
+  flip() {
+    if (this.state === 'paused' || this.flipT !== null) return;
+    if (this.hop.lift > -2) this.hop.vy = -JUMP_V * 1.05;
+    this.flipT = 0;
+    sfx.jump();
+    this.floaters.push({ x: HOP_X + 40, y: GROUND - 205, text: 'rude!', life: 1.2, color: '#c4492a' });
   }
 
   /** The learner signed the current target correctly. */
@@ -262,6 +275,10 @@ export class RunnerGame {
       hop.vy = 0;
     }
     hop.squash = Math.max(0, hop.squash - dt * 5);
+    if (this.flipT !== null) {
+      this.flipT += dt;
+      if (this.flipT >= FLIP_S) this.flipT = null;
+    }
     hop.hurt = Math.max(0, hop.hurt - dt);
     this.shake = Math.max(0, this.shake - dt * 30);
 
@@ -335,7 +352,12 @@ export class RunnerGame {
     if (this.shake > 0) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     this.drawBackground();
     for (const b of this.blocks) this.drawBlock(b, b === this.target);
-    drawHop(ctx, HOP_X, GROUND, { ...this.hop, t: this.time, running: this.state === 'playing' });
+    drawHop(ctx, HOP_X, GROUND, {
+      ...this.hop,
+      t: this.time,
+      running: this.state === 'playing',
+      spin: this.flipT === null ? 0 : flipAngle(this.flipT / FLIP_S),
+    });
     for (const p of this.particles) {
       ctx.globalAlpha = Math.max(0, p.life / p.max);
       ctx.fillStyle = p.color;
@@ -486,7 +508,17 @@ export function drawHop(
   ctx: CanvasRenderingContext2D,
   x: number,
   groundY: number,
-  o: { lift: number; vy: number; squash: number; hurt: number; phase: number; t: number; running?: boolean },
+  o: {
+    lift: number;
+    vy: number;
+    squash: number;
+    hurt: number;
+    phase: number;
+    t: number;
+    running?: boolean;
+    /** Rotation around the body, in radians (for flips). */
+    spin?: number;
+  },
 ) {
   const air = o.lift < -1;
   const bob = air || !o.running ? Math.sin(o.t * 3) * (o.running ? 0 : 1.5) : -Math.abs(Math.sin(o.phase)) * 4;
@@ -503,6 +535,7 @@ export function drawHop(
 
   if (o.hurt > 0 && Math.floor(o.hurt * 14) % 2 === 0) ctx.globalAlpha = 0.4;
   ctx.translate(x, groundY - 30 + o.lift + bob);
+  if (o.spin) ctx.rotate(o.spin);
   ctx.scale(sx, sy);
 
   // Feet

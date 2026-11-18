@@ -3,6 +3,8 @@
  * Shows a "Turn on camera" button / loading / error state as needed.
  */
 import { settings } from '../app';
+import { MOTION_LANDMARK } from '../recognition/motion';
+import type { SignDef } from '../recognition/signs';
 import type { HandFrame } from '../recognition/types';
 import { tracker } from '../vision/handTracker';
 import { clear, h } from './dom';
@@ -24,7 +26,16 @@ export interface CameraView {
   destroy(): void;
 }
 
-export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
+/** How long the movement trail lingers on screen. */
+const TRAIL_MS = 1500;
+
+export function createCameraView(
+  opts: {
+    compact?: boolean;
+    /** Landmark index to draw a fading movement trail behind (for motion signs), or null for none. */
+    trail?: () => number | null;
+  } = {},
+): CameraView {
   const canvas = h('canvas', { class: 'camera-overlay' });
   const msg = h('div', { class: 'camera-msg' });
   const hint = h('div', { class: 'camera-hint' }, 'Show your hand to the camera');
@@ -34,6 +45,32 @@ export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
   const el = h('div', { class: `camera${opts.compact ? ' compact' : ''}` }, stage);
   const ctx = canvas.getContext('2d')!;
   let lastHandAt = performance.now();
+  let trail: { x: number; y: number; t: number }[] = [];
+  let trailLm: number | null = null;
+
+  function drawTrail(frame: HandFrame | null, now: number) {
+    const lm = opts.trail?.() ?? null;
+    if (lm !== trailLm) {
+      trail = [];
+      trailLm = lm;
+    }
+    if (lm === null) return;
+    if (frame) trail.push({ x: frame.image[lm].x * canvas.width, y: frame.image[lm].y * canvas.height, t: now });
+    while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < trail.length; i++) {
+      const a = trail[i - 1];
+      const b = trail[i];
+      const fresh = 1 - (now - b.t) / TRAIL_MS;
+      ctx.strokeStyle = `rgba(255, 196, 0, ${(0.9 * fresh).toFixed(3)})`;
+      ctx.lineWidth = Math.max(3, canvas.width / 90) * (0.4 + 0.6 * fresh);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+  }
 
   function renderStatus() {
     clear(msg);
@@ -66,6 +103,7 @@ export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
     if (frame) lastHandAt = now;
     hint.classList.toggle('show', !frame && now - lastHandAt > 600);
     fps.textContent = settings.showDebug ? `${Math.round(tracker.fps)} fps` : '';
+    drawTrail(frame, now);
     if (!frame) return;
 
     const W = canvas.width;
@@ -111,6 +149,11 @@ export function createCameraView(opts: { compact?: boolean } = {}): CameraView {
       offFrame();
     },
   };
+}
+
+/** The landmark to trail for a motion sign (null for held signs). */
+export function motionLandmark(sign: SignDef | null): number | null {
+  return sign?.kind === 'motion' ? (MOTION_LANDMARK[sign.id] ?? null) : null;
 }
 
 /** A circular progress ring (for "hold the sign"). */

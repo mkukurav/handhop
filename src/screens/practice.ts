@@ -1,7 +1,7 @@
 import { settings } from '../app';
 import type { Screen } from '../main';
 import { DECKS, type Deck, getDeck, getSign, type SignDef } from '../recognition/signs';
-import { createCameraView } from '../ui/cameraView';
+import { createCameraView, motionLandmark } from '../ui/cameraView';
 import { clear, h, shuffle } from '../ui/dom';
 import { topbar } from '../ui/shell';
 import { createSignSession } from '../ui/signSession';
@@ -21,7 +21,7 @@ export const mountPractice: Screen = (root, params) => {
   const stats = { correct: 0, skipped: 0, streak: 0 };
 
   const card = createTargetCard({ showHow: true });
-  const camera = createCameraView();
+  const camera = createCameraView({ trail: () => motionLandmark(session.target) });
   const statsEl = h('div', { class: 'stats-row' });
   const progressEl = h('div', { class: 'small muted' });
   const keyboardHint = h('p', { class: 'small muted keyboard-hint' });

@@ -1,9 +1,10 @@
 import { getBestScore, saveSettings, setBestScore, settings } from '../app';
 import { DIFFICULTIES, type Difficulty, type RunnerResult, RunnerGame } from '../game/runner';
 import type { Screen } from '../main';
+import { FLIP_EVENT } from '../recognition/easterEgg';
 import { DECKS, getDeck } from '../recognition/signs';
 import { tracker } from '../vision/handTracker';
-import { createCameraView } from '../ui/cameraView';
+import { createCameraView, motionLandmark } from '../ui/cameraView';
 import { append, clear, h } from '../ui/dom';
 import { topbar } from '../ui/shell';
 import { createSignSession } from '../ui/signSession';
@@ -19,8 +20,8 @@ export const mountPlay: Screen = (root, params) => {
   const overlay = h('div', { class: 'overlay' });
   const pauseBtn = h('button', { class: 'icon-btn hud-pause', 'aria-label': 'Pause', onclick: () => togglePause() }, '❚❚');
   const stage = h('section', { class: 'stage' }, canvas, hud, pauseBtn, overlay);
-  const card = createTargetCard({ size: 130 });
-  const camera = createCameraView({ compact: true });
+  const card = createTargetCard({ size: 130, allowHow: false });
+  const camera = createCameraView({ compact: true, trail: () => motionLandmark(session.target) });
 
   const game = new RunnerGame(canvas, deck.signs, {
     onTarget: (sign) => {
@@ -203,6 +204,7 @@ export const mountPlay: Screen = (root, params) => {
       }
     }
   };
+  const onFlip = () => game.flip();
   const onVisibility = () => {
     if (document.hidden && game.state === 'playing') togglePause();
   };
@@ -221,6 +223,7 @@ export const mountPlay: Screen = (root, params) => {
   );
 
   window.addEventListener('keydown', onKey);
+  window.addEventListener(FLIP_EVENT, onFlip);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('handhop:settings', onTracker);
   const offStatus = tracker.onStatus(onTracker);
@@ -236,6 +239,7 @@ export const mountPlay: Screen = (root, params) => {
     camera.destroy();
     offStatus();
     window.removeEventListener('keydown', onKey);
+    window.removeEventListener(FLIP_EVENT, onFlip);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('handhop:settings', onTracker);
   };

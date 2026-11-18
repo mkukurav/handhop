@@ -2,18 +2,24 @@
  * Train: record examples of each static letter for the k-NN model, and
  * watch what both recognisers see in real time. This is the "lab" screen
  * for tuning recognition.
+ *
+ * J and Z are motion signs, so the k-NN (which learns still handshapes)
+ * can't use recordings of them. Selecting J or Z switches the panel to a
+ * live tester: it shows the fingertip trail and counts each detected J/Z.
  */
 import { knn, recognizer, settings } from '../app';
 import type { HandFeatures } from '../recognition/features';
 import { knnFeatures, type Sample } from '../recognition/knn';
 import { AUTO_KNN_MIN_LABELS } from '../recognition/recognizer';
-import { getSign, STATIC_LETTER_IDS } from '../recognition/signs';
+import { MOTION_START_SHAPE, shapeMemberships } from '../recognition/motion';
+import { getSign, LETTERS, STATIC_LETTER_IDS } from '../recognition/signs';
 import type { HandFrame, Prediction } from '../recognition/types';
 import type { Screen } from '../main';
 import { tracker } from '../vision/handTracker';
-import { createCameraView } from '../ui/cameraView';
+import { createCameraView, motionLandmark } from '../ui/cameraView';
 import { clear, h } from '../ui/dom';
 import { topbar } from '../ui/shell';
+import { sfx } from '../ui/sound';
 
 const FRAMES_PER_RECORDING = 30;
 const COUNTDOWN_S = 3;
@@ -24,13 +30,19 @@ export const mountTrain: Screen = (root) => {
   let countdownTimer = 0;
   let autoAdvance = true;
   let lastReadout = 0;
+  /** Keep the "Got it!" message up until this time before coaching again. */
+  let celebrateUntil = 0;
   const motionLog: string[] = [];
+  /** How many times each motion letter was detected on this visit. */
+  const motionHits: Record<string, number> = {};
+  const isMotion = () => getSign(selected).kind === 'motion';
 
-  const camera = createCameraView();
+  const camera = createCameraView({ trail: () => motionLandmark(getSign(selected)) });
   const letterGrid = h('div', { class: 'letter-grid' });
   const howEl = h('p', { class: 'small muted' });
   const recordBtn = h('button', { class: 'btn primary big', onclick: () => startRecording() });
   const recordStatus = h('div', { class: 'record-status', 'aria-live': 'polite' });
+  const motionStatus = h('div', { class: 'record-status motion-status', 'aria-live': 'polite' });
   const modelInfo = h('p', { class: 'small muted' });
   const rulesBars = h('div', { class: 'bars' });
   const knnBars = h('div', { class: 'bars' });
@@ -50,26 +62,36 @@ export const mountTrain: Screen = (root) => {
   function renderLetters() {
     const counts = knn.counts();
     clear(letterGrid);
-    for (const id of STATIC_LETTER_IDS) {
-      const n = counts[id] ?? 0;
+    for (const { id, kind } of LETTERS) {
+      const motion = kind === 'motion';
+      const n = motion ? (motionHits[id] ?? 0) : (counts[id] ?? 0);
       letterGrid.append(
         h(
           'button',
           {
-            class: `letter-btn${id === selected ? ' active' : ''}${n > 0 ? ' has' : ''}`,
+            class: `letter-btn${motion ? ' motion' : ''}${id === selected ? ' active' : ''}${n > 0 ? ' has' : ''}`,
+            title: motion ? `${id} is a movement. Select it to test it live.` : undefined,
             onclick: () => {
+              if (recording) return;
               selected = id;
+              recognizer.resetMotion();
               renderLetters();
             },
           },
           h('span', null, id),
-          h('small', null, String(n)),
+          h('small', null, motion ? `✓${n}` : String(n)),
         ),
       );
     }
+    const motion = isMotion();
     howEl.textContent = getSign(selected).how;
     clearOneBtn.textContent = `Clear “${selected}”`;
     clearOneBtn.disabled = !counts[selected];
+    clearOneBtn.hidden = motion;
+    recordBtn.hidden = motion;
+    recordStatus.hidden = motion;
+    motionStatus.hidden = !motion;
+    if (motion && tracker.status !== 'running') motionStatus.textContent = 'Turn on the camera to test it.';
     recordBtn.textContent = recording ? 'Recording…' : `Record “${selected}”`;
     recordBtn.disabled = !!recording || tracker.status !== 'running';
     const labels = Object.keys(counts).length;
@@ -83,7 +105,7 @@ export const mountTrain: Screen = (root) => {
   }
 
   function startRecording() {
-    if (recording || tracker.status !== 'running') return;
+    if (recording || isMotion() || tracker.status !== 'running') return;
     let n = COUNTDOWN_S;
     recordBtn.disabled = true;
     const tick = () => {
@@ -107,6 +129,7 @@ export const mountTrain: Screen = (root) => {
     knn.addMany(frames);
     recordStatus.textContent = `Saved ${frames.length} samples of “${label}”.`;
     if (autoAdvance) {
+      // Next still letter (J and Z have nothing to record).
       const i = STATIC_LETTER_IDS.indexOf(label);
       selected = STATIC_LETTER_IDS[(i + 1) % STATIC_LETTER_IDS.length];
     }
@@ -114,10 +137,33 @@ export const mountTrain: Screen = (root) => {
   }
 
   function onFrame(frame: HandFrame | null, now: number) {
-    const r = recognizer.process(frame, now);
+    // While testing J or Z, only run that detector so other signs can't interrupt it.
+    const testing = isMotion() ? selected : null;
+    const r = recognizer.process(frame, now, testing ? [testing] : undefined);
     if (r.motion.length) {
       motionLog.unshift(`${new Date().toLocaleTimeString()}  ${r.motion.map((id) => getSign(id).label).join(', ')}`);
       motionLog.length = Math.min(motionLog.length, 5);
+    }
+    if (testing) {
+      if (r.motion.includes(testing)) {
+        motionHits[testing] = (motionHits[testing] ?? 0) + 1;
+        camera.flash('good');
+        sfx.correct();
+        motionStatus.textContent = `Got it! ${testing} detected (${motionHits[testing]}×). Do it again?`;
+        motionStatus.dataset.tone = 'good';
+        celebrateUntil = now + 1500;
+        renderLetters();
+      } else if (now - lastReadout >= 100 && now >= celebrateUntil) {
+        const shape = MOTION_START_SHAPE[testing];
+        const ready = !!r.features && shapeMemberships(r.features)[shape] > 0.5;
+        const start = testing === 'J' ? 'I (pinky up)' : '1 (index up)';
+        motionStatus.textContent = !r.hand
+          ? 'Show your hand to the camera.'
+          : ready
+            ? `Good ${start} shape. Now draw the ${testing}. The yellow line shows your fingertip.`
+            : `Make the ${start} handshape.`;
+        motionStatus.dataset.tone = ready ? 'ready' : '';
+      }
     }
     if (recording && frame && r.features) {
       recording.frames.push({ label: recording.label, f: knnFeatures(frame, r.features) });
@@ -221,7 +267,7 @@ export const mountTrain: Screen = (root) => {
         h(
           'p',
           { class: 'muted' },
-          'Record examples of each letter to teach HandHop your signing. More people = better recognition for everyone. Recordings are hand-point coordinates only (no video) and stay in this browser unless you export them.',
+          'Record examples of each letter to teach HandHop your signing. More people = better recognition for everyone. Recordings are hand-point coordinates only (no video) and stay in this browser unless you export them. J and Z are movements, so select them to test them live instead.',
         ),
       ),
       h(
@@ -262,7 +308,7 @@ export const mountTrain: Screen = (root) => {
             fileInput,
           ),
         ),
-        h('section', { class: 'card' }, camera.el, h('div', { class: 'record-row' }, recordBtn, recordStatus)),
+        h('section', { class: 'card' }, camera.el, h('div', { class: 'record-row' }, recordBtn, recordStatus, motionStatus)),
         h(
           'section',
           { class: 'card readout' },

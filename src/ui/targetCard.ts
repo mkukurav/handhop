@@ -19,7 +19,8 @@ const STATUS_TEXT: Record<string, (s: SignDef) => string> = {
   matched: () => 'Correct!',
 };
 
-export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}) {
+export function createTargetCard(opts: { showHow?: boolean; size?: number; /** false hides the "Show me how" button entirely (the game). */ allowHow?: boolean } = {}) {
+  const allowHow = opts.allowHow ?? true;
   const ring = createHoldRing(opts.size ?? 160);
   const glyph = h('div', { class: 'target-glyph' });
   const badge = h('span', { class: 'badge' });
@@ -29,9 +30,9 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
   // Picture (or animation) of the sign + the written description.
   const howBox = h('div', { class: 'target-howbox' }, demo.el, how);
   const setHowVisible = (visible: boolean) => {
-    howBox.hidden = !visible;
+    howBox.hidden = !visible || !allowHow;
     howToggle.textContent = visible ? 'Hide how' : 'Show me how';
-    demo.setActive(visible);
+    demo.setActive(visible && allowHow);
   };
   const howToggle = h('button', { class: 'link', onclick: () => setHowVisible(!!howBox.hidden) }, 'Show me how');
   const debug = h('div', { class: 'debug-line' });
@@ -45,6 +46,7 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
     howBox,
     debug,
   );
+  howToggle.hidden = !allowHow;
   setHowVisible(!!opts.showHow);
 
   let current: SignDef | null = null;
@@ -56,7 +58,7 @@ export function createTargetCard(opts: { showHow?: boolean; size?: number } = {}
       current = sign;
       el.classList.remove('correct', 'wrong');
       glyph.textContent = sign ? sign.label : '';
-      howToggle.hidden = !sign;
+      howToggle.hidden = !sign || !allowHow;
       glyph.classList.toggle('word', !!sign && sign.category === 'word');
       badge.textContent = sign ? (sign.kind === 'motion' ? 'move' : 'hold') : '';
       badge.className = `badge ${sign?.kind ?? ''}`;

@@ -223,3 +223,92 @@ describe('matcher', () => {
     expect(m.update(result(null, 0, ['J']), 10).status).toBe('matched');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Motion signs the way people actually make them: the hand gets raised into
+// place first, the "flat" hand is relaxed, and the handshape forms late.
+
+/** Join motion clips end to end in time. */
+function seq(...clips: ReturnType<typeof motion>[]) {
+  const out: ReturnType<typeof motion> = [];
+  let t0 = 0;
+  for (const c of clips) {
+    for (const s of c) out.push({ ...s, t: s.t + t0 });
+    t0 = out[out.length - 1].t + 33;
+  }
+  return out;
+}
+
+/** A natural, slightly bent open hand (fingers not ruler-straight). */
+const relaxed = { bend: [0.35, 0.4, 0.25] as [number, number, number] };
+const relaxedFlat: HandPose = { ...POSES.B, index: relaxed, middle: relaxed, ring: relaxed, pinky: relaxed };
+
+describe('motion signs in realistic conditions', () => {
+  const zPath: [number, number][] = [
+    [0.4, 0.4],
+    [0.6, 0.4],
+    [0.4, 0.55],
+    [0.6, 0.55],
+  ];
+
+  it('Z still counts after raising the hand into place', () => {
+    const raise = motion(POSES.point, polyline([[0.33, 0.85], [0.4, 0.4]]), 500);
+    const z = motion(POSES.point, polyline(zPath), 1100);
+    expect(MOTION_DETECTORS.Z(seq(raise, z))).toBe(true);
+  });
+
+  it('Z needs all three strokes', () => {
+    const half = motion(POSES.point, polyline(zPath.slice(0, 3)), 900);
+    expect(MOTION_DETECTORS.Z(half)).toBe(false);
+  });
+
+  it('J still counts after raising the hand into place', () => {
+    const raise = motion(POSES.I, polyline([[0.5, 0.85], [0.5, 0.4]]), 500);
+    const j = motion(POSES.I, polyline([[0.5, 0.4], [0.5, 0.55], [0.42, 0.52]]), 900);
+    expect(MOTION_DETECTORS.J(seq(raise, j))).toBe(true);
+  });
+
+  it('J is not just lowering the hand', () => {
+    expect(MOTION_DETECTORS.J(motion(POSES.I, polyline([[0.5, 0.4], [0.5, 0.6]]), 900))).toBe(false);
+  });
+
+  it('word signs work with a relaxed flat hand', () => {
+    const circle = (u: number) => ({ x: 0.5 + 0.08 * Math.cos(u * 2 * Math.PI), y: 0.6 + 0.08 * Math.sin(u * 2 * Math.PI) });
+    expect(MOTION_DETECTORS.please(motion(relaxedFlat, circle))).toBe(true);
+    expect(MOTION_DETECTORS.thank_you(motion(relaxedFlat, polyline([[0.5, 0.4], [0.52, 0.6]])))).toBe(true);
+    expect(MOTION_DETECTORS.hello(motion(relaxedFlat, polyline([[0.45, 0.35], [0.7, 0.33]])))).toBe(true);
+  });
+
+  it('word signs count when the handshape forms partway through', () => {
+    const wait = motion(fistPose, () => ({ x: 0.45, y: 0.35 }), 1000);
+    const out = motion(flat, polyline([[0.45, 0.35], [0.7, 0.33]]), 700);
+    expect(MOTION_DETECTORS.hello(seq(wait, out))).toBe(true);
+  });
+
+  it('a smaller, quicker circle still counts for please', () => {
+    const circle = (u: number) => ({ x: 0.5 + 0.045 * Math.cos(u * 2 * Math.PI), y: 0.6 + 0.045 * Math.sin(u * 2 * Math.PI) });
+    expect(MOTION_DETECTORS.please(motion(relaxedFlat, circle, 900))).toBe(true);
+  });
+});
+
+describe('easter egg', () => {
+  it('spots a middle finger and nothing else', async () => {
+    const { middleFingerScore } = await import('../src/recognition/easterEgg');
+    const bird: HandPose = { ...fistPose, middle: straight() };
+    expect(middleFingerScore(computeFeatures(makeHand(bird)))).toBeGreaterThan(0.6);
+    for (const pose of [POSES.B, POSES.point, fistPose, POSES.U, POSES.I])
+      expect(middleFingerScore(computeFeatures(makeHand(pose)))).toBeLessThan(0.6);
+  });
+
+  it('flips once after a short hold, then cools down', async () => {
+    const { FlipTrigger } = await import('../src/recognition/easterEgg');
+    const trig = new FlipTrigger(350, 2000);
+    expect(trig.update(true, 0)).toBe(false);
+    expect(trig.update(true, 400)).toBe(true);
+    expect(trig.update(true, 800)).toBe(false); // still holding: no repeat
+    expect(trig.update(true, 1300)).toBe(false); // cooling down
+    expect(trig.update(false, 2500)).toBe(false);
+    expect(trig.update(true, 2600)).toBe(false);
+    expect(trig.update(true, 3000)).toBe(true);
+  });
+});
