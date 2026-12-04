@@ -3,10 +3,21 @@ import { settings } from '../app';
 
 let ctx: AudioContext | null = null;
 
-function tone(freq: number, duration: number, type: OscillatorType = 'sine', gain = 0.12, slideTo?: number) {
-  if (!settings.sound) return;
+/** The shared AudioContext (created on first use), or null if audio isn't available. */
+export function audioCtx(): AudioContext | null {
   try {
     ctx ??= new AudioContext();
+  } catch {
+    return null;
+  }
+  return ctx;
+}
+
+function tone(freq: number, duration: number, type: OscillatorType = 'sine', gain = 0.12, slideTo?: number) {
+  if (!settings.sound) return;
+  const ctx = audioCtx();
+  if (!ctx) return;
+  try {
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

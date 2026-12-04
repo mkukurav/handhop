@@ -1,5 +1,6 @@
 /** Page chrome: top bar with navigation + the Settings dialog. */
 import { knn, recognizer, saveSettings, settings } from '../app';
+import { music, TRACK_IDS, TRACKS } from './music';
 import { AUTO_KNN_MIN_LABELS } from '../recognition/recognizer';
 import type { RecognizerMode } from '../recognition/recognizer';
 import { h } from './dom';
@@ -66,6 +67,42 @@ export function openSettings() {
     h('option', { value: 'hard' }, 'Hard (about 3 seconds per sign)'),
   );
   difficulty.value = settings.difficulty;
+  const musicNote = h('span', { class: 'small muted' });
+  const previewBtn = h('button', { type: 'button', class: 'btn small' });
+  const syncMusic = () => {
+    const id = settings.music;
+    musicNote.textContent = id === 'off' ? 'No music while you play.' : TRACKS[id].description;
+    previewBtn.disabled = id === 'off';
+    previewBtn.textContent = music.previewing ? '■ Stop' : '▶ Preview';
+  };
+  const musicSelect = h(
+    'select',
+    {
+      onchange: (e: Event) => {
+        const id = (e.target as HTMLSelectElement).value as typeof settings.music;
+        saveSettings({ music: id });
+        if (id === 'off') music.stopPreview();
+        else if (music.previewing) music.preview(id);
+        syncMusic();
+      },
+    },
+    ...TRACK_IDS.map((id) => h('option', { value: id }, TRACKS[id].name)),
+    h('option', { value: 'off' }, 'Off'),
+  );
+  musicSelect.value = settings.music;
+  previewBtn.addEventListener('click', () => {
+    if (music.previewing) music.stopPreview();
+    else if (settings.music !== 'off') music.preview(settings.music);
+    syncMusic();
+  });
+  syncMusic();
+  const musicField = h(
+    'div',
+    { class: 'field' },
+    h('strong', null, 'Game music'),
+    h('div', { class: 'row' }, musicSelect, previewBtn),
+    musicNote,
+  );
   const thresholdOut = h('output', null, settings.threshold.toFixed(2));
   const dialog = h(
     'dialog',
@@ -98,10 +135,12 @@ export function openSettings() {
       toggle('keyboardMode', 'Keyboard mode', 'Press the letter key (or Enter) to fake a correct sign. For testing without a camera.'),
       toggle('showDebug', 'Show recognition details', 'Shows what the recogniser sees and its scores.'),
       toggle('sound', 'Sound effects', ''),
+      musicField,
       h('div', { class: 'dialog-actions' }, h('button', { class: 'btn primary', value: 'close' }, 'Done')),
     ),
   );
   dialog.addEventListener('close', () => {
+    music.stopPreview();
     dialog.remove();
     window.dispatchEvent(new Event('handhop:settings'));
   });

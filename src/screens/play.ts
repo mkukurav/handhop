@@ -2,18 +2,22 @@ import { getBestScore, saveSettings, setBestScore, settings } from '../app';
 import { DIFFICULTIES, type Difficulty, type RunnerResult, RunnerGame } from '../game/runner';
 import type { Screen } from '../main';
 import { FLIP_EVENT } from '../recognition/easterEgg';
-import { DECKS, getDeck } from '../recognition/signs';
+import { DECKS } from '../recognition/signs';
 import { tracker } from '../vision/handTracker';
 import { createCameraView, motionLandmark } from '../ui/cameraView';
 import { append, clear, h } from '../ui/dom';
 import { topbar } from '../ui/shell';
 import { createSignSession } from '../ui/signSession';
+import { music } from '../ui/music';
 import { sfx } from '../ui/sound';
 import { createTargetCard } from '../ui/targetCard';
 
 /** The runner game: sign the letter on each crate to make Hop jump it. */
+/** Decks offered in the game (Look-alikes stays a Practice-only drill). */
+const GAME_DECKS = DECKS.filter((d) => d.id !== 'lookalikes');
+
 export const mountPlay: Screen = (root, params) => {
-  let deck = getDeck(params.get('deck') ?? 'alphabet');
+  let deck = GAME_DECKS.find((d) => d.id === params.get('deck')) ?? GAME_DECKS[0];
 
   const canvas = h('canvas', { class: 'runner', 'aria-label': 'HandHop runner game' });
   const hud = h('div', { class: 'hud' });
@@ -68,7 +72,7 @@ export const mountPlay: Screen = (root, params) => {
     const deckSelect = h(
       'div',
       { class: 'chips center' },
-      ...DECKS.map((d) =>
+      ...GAME_DECKS.map((d) =>
         h(
           'button',
           {
@@ -132,12 +136,15 @@ export const mountPlay: Screen = (root, params) => {
   function begin() {
     overlay.hidden = true;
     game.start();
+    music.rewind();
+    music.start(settings.difficulty);
     canvas.focus();
   }
 
   function togglePause() {
     if (game.state === 'playing') {
       game.pause();
+      music.stop();
       clear(overlay);
       overlay.hidden = false;
       overlay.append(
@@ -152,10 +159,12 @@ export const mountPlay: Screen = (root, params) => {
     } else if (game.state === 'paused') {
       overlay.hidden = true;
       game.resume();
+      music.start(settings.difficulty);
     }
   }
 
   function showGameOver(r: RunnerResult) {
+    music.stop();
     const best = getBestScore();
     const newBest = r.score > best;
     if (newBest) setBestScore(r.score);
@@ -233,6 +242,7 @@ export const mountPlay: Screen = (root, params) => {
   showStart();
 
   return () => {
+    music.stop();
     game.destroy();
     session.destroy();
     card.destroy();

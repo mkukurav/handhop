@@ -4,6 +4,8 @@
 import { KnnModel } from './recognition/knn';
 import { Recognizer, type RecognizerMode } from './recognition/recognizer';
 
+export type MusicTrack = 'drive' | 'chill' | 'quest' | 'bouncy';
+
 export interface Settings {
   /** Which recogniser to use for static letters. */
   recognizer: RecognizerMode;
@@ -14,6 +16,8 @@ export interface Settings {
   /** Minimum score to count a static sign. */
   threshold: number;
   sound: boolean;
+  /** Background music during the runner game. */
+  music: MusicTrack | 'off';
   /** Runner game speed. */
   difficulty: 'easy' | 'normal' | 'hard';
 }
@@ -25,12 +29,16 @@ const DEFAULTS: Settings = {
   keyboardMode: false,
   threshold: 0.55,
   sound: true,
+  music: 'drive',
   difficulty: 'normal',
 };
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    // `music` used to be an on/off switch.
+    if (typeof saved.music === 'boolean') saved.music = saved.music ? DEFAULTS.music : 'off';
+    return { ...DEFAULTS, ...saved };
   } catch {
     return { ...DEFAULTS };
   }
