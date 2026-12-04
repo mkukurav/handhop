@@ -87,7 +87,7 @@ webcam → MediaPipe Hand Landmarker (21 3D points per hand, ~30 fps, in-browser
 
 This is a first pass. The unit tests check that the geometry and rules point the right way using a synthetic hand. **Accuracy on real hands is still unmeasured.**
 
-- **Expect tuning, especially for the brief's flagged look-alikes:** A/S/T/M/N/E (which depend on thumb placement and MediaPipe's noisy depth) and U/V/R. The Train screen shows live scores and a *Hand measurements* panel while you sign, then adjust the thresholds in `staticRules.ts`.
+- **Expect tuning, especially for the look-alikes:** A/S/T/M/N/E (which depend on thumb placement and MediaPipe's noisy depth) and U/V/R. The Train screen shows live scores and a *Hand measurements* panel while you sign, then adjust the thresholds in `staticRules.ts`.
 - **J and Z thresholds are guesses.** Try them on the Train screen; the *Motion signs* log shows when they fire.
 - **Word signs are rough approximations without face/body tracking.** Adding MediaPipe's Face Landmarker would let *hello*, *thank you*, *please*, and *sorry* check location properly.
 - **Only one hand is tracked** (`numHands: 1`).
@@ -129,4 +129,4 @@ tests/                    fake camera frames from the hand model + recognition t
 - Measure accuracy: add a "quiz yourself" mode on Train that logs a confusion matrix.
 - Replace k-NN with a small neural net (TensorFlow.js or ONNX) trained on pooled samples.
 - Add face landmarks for location-dependent word signs.
-- Stretch goals from the brief: levels, streak rewards, and per-letter progress.
+- Stretch goals: levels, streak rewards, and per-letter progress.

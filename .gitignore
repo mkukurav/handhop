@@ -3,3 +3,6 @@ dist
 .DS_Store
 # copied from node_modules by scripts/copy-mediapipe-wasm.mjs
 public/mediapipe
+
+# Class project brief (kept locally, not published)
+HandHop_ProjectBrief.pdf
