@@ -83,16 +83,6 @@ webcam → MediaPipe Hand Landmarker (21 3D points per hand, ~30 fps, in-browser
 - **Handshape runs.** Each motion detector only looks at the latest stretch of frames where your hand is in the sign's handshape, so raising your hand into place first doesn't spoil the match. A yellow trail on the camera shows the tracked fingertip during motion signs.
 - **Matching.** Static signs must be held: 600 ms in Practice, 300 ms in the game. A motion sign counts as soon as its detector fires, and only the current target's detector runs.
 
-### Honest status / known gaps
-
-This is a first pass. The unit tests check that the geometry and rules point the right way using a synthetic hand. **Accuracy on real hands is still unmeasured.**
-
-- **Expect tuning, especially for the look-alikes:** A/S/T/M/N/E (which depend on thumb placement and MediaPipe's noisy depth) and U/V/R. The Train screen shows live scores and a *Hand measurements* panel while you sign, then adjust the thresholds in `staticRules.ts`.
-- **J and Z thresholds are guesses.** Try them on the Train screen; the *Motion signs* log shows when they fire.
-- **Word signs are rough approximations without face/body tracking.** Adding MediaPipe's Face Landmarker would let *hello*, *thank you*, *please*, and *sorry* check location properly.
-- **Only one hand is tracked** (`numHands: 1`).
-- **The sign pictures are drawn by code from a simple hand model** (`src/hand/handModel.ts`), not traced from reference photos. They've been checked by eye only, so have a fluent signer review them, especially M, N, T, E and the word signs. Each pose is a few numbers and easy to adjust.
-
 ### Pooling training data (for the "works for someone else" goal)
 
 1. Each volunteer records letters on the Train screen and clicks **Export**.
@@ -123,10 +113,3 @@ src/
   ui/                     camera view, target card, hand drawing, sign demos, settings, sounds
 tests/                    fake camera frames from the hand model + recognition tests
 ```
-
-### Ideas for next iterations
-
-- Measure accuracy: add a "quiz yourself" mode on Train that logs a confusion matrix.
-- Replace k-NN with a small neural net (TensorFlow.js or ONNX) trained on pooled samples.
-- Add face landmarks for location-dependent word signs.
-- Stretch goals: levels, streak rewards, and per-letter progress.
