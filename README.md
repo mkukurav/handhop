@@ -1,10 +1,56 @@
-# HandHop
+# 🐰 HandHop
 
-An ASL learning game for the browser. HandHop watches your hand through the webcam and tells you whether you signed a letter or basic sign correctly. In the runner game, signing the letter on each crate makes Hop jump.
+**Learn the ASL alphabet by playing a game. Your webcam checks every sign.**
 
-Team: Michael Kukura and Arjun Bahel. 15.S23 AI Builder Space, Fall 2026.
+### ▶ [Play HandHop](https://mkukurav.github.io/handhop/)
 
-## Run it
+Works in Chrome, Edge, Firefox or Safari on a laptop with a webcam. No install and no account needed, and your video never leaves your device.
+
+---
+
+## Why we built it
+
+If you want to learn sign language today, you've basically got two options. You can pay for classes, which are expensive and only meet once in a while, so you don't get much practice. Or you can teach yourself on YouTube, which is free, but nobody tells you if you're signing it right. Either way, drilling the alphabet over and over gets boring fast.
+
+So we built **HandHop**. It uses your webcam and a computer vision model to give you real-time feedback on your signs, all inside a game.
+
+## How to play
+
+### 🏃 Play
+
+Hop the bunny runs across the screen, and crates roll toward Hop, each with a letter on it. **Sign the letter to make Hop jump.** Sign it in time and Hop clears the crate. Too slow and Hop bumps into it. Three bumps and the run is over.
+
+- **Signs:** the alphabet (A–Z), basic signs (*hello, thank you, please, sorry, yes, no*), or everything mixed together.
+- **Speed:** Easy, Normal or Hard. Harder levels move faster from the start and keep speeding up as you go.
+- **After a run:** you'll see your score, your best streak and the signs that got past you. One click sends those signs to Practice.
+- **Music:** pick a soundtrack in Settings (⚙︎). *Drive*, *Chill*, *Quest* or *Bouncy*.
+
+### ✋ Practice
+
+When you want to slow down, Practice shows one sign at a time. Tap **Show me how** to see the handshape, or an animation for signs that move. Then try it in front of your camera. A green ✓ means you got it. A red ✕ with a shake means try again. You can drill the alphabet, the basic signs, the easily confused **look-alikes** (A S T M N E U V R), or just the signs you missed in your last game. **Browse all signs** opens a picture gallery of everything HandHop knows.
+
+### 🧪 Train
+
+HandHop works out of the box, but you can record your own examples so it recognises *your* hands better. This is also where we tune the recogniser.
+
+## What HandHop understands
+
+- **All 26 letters**, including **J** and **Z**, which are drawn in the air. A yellow trail follows your fingertip so you can see the motion.
+- **Six first signs:** *hello, thank you, please, sorry, yes, no*.
+
+**Tips:** sit about an arm's length from the camera, sign with one hand in good light, and keep your hand inside the frame. No webcam? Turn on **Keyboard mode** in Settings to try the game with your keyboard.
+
+## Team
+
+Built by **Michael Kukura** and **Arjun Bahel** for 15.S23 AI Builder Space at MIT, Fall 2026.
+
+HandHop is a learning aid and an early prototype, not a substitute for learning from Deaf signers. Recognition is still being tuned, so if it gets a sign wrong, it may be us, not you.
+
+---
+
+## For developers
+
+### Run it locally
 
 ```bash
 npm install
@@ -14,28 +60,16 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 in Chrome (or another regular browser) and click **Turn on camera**. The camera needs `localhost` or HTTPS, and embedded preview panes may block it. The first load downloads the ~7.5 MB hand model from Google, and after that the browser caches it.
-
-Other commands:
+Then open http://localhost:5173 and click **Turn on camera**. The camera needs `localhost` or HTTPS. The first load downloads the ~7.5 MB hand model from Google, which the browser then caches.
 
 ```bash
 npm test          # recognition unit tests (synthetic hands, no camera needed)
 npm run build     # typecheck + production build into dist/
 ```
 
-No camera handy? Open Settings (⚙︎) and turn on **Keyboard mode**: pressing the target letter (or Enter) counts as a correct sign.
+Every push to `main` runs the tests and redeploys the site to GitHub Pages (`.github/workflows/deploy.yml`).
 
-## What's in this first pass
-
-| Screen | What it does |
-| --- | --- |
-| **Practice** | Shows one letter/sign at a time with a picture of the handshape (animated for motion signs), a hold ring, and right/wrong feedback: a green ✓ flash over the camera when correct, a red ✕ flash and shake when wrong. Decks: Alphabet, Basic signs, Look-alikes (A S T M N E U V R), Everything, plus "Missed signs" from a game. **Browse all signs** opens a gallery of every sign; click one to practice it. |
-| **Play** | The runner. Crates roll toward Hop, and signing the highlighted crate's letter makes Hop jump and smash it. You get 3 hearts, and the game-over screen links to practice for the signs you missed. Difficulty (Easy / Normal / Hard) sets how fast the level moves: about 7, 5 or 3 seconds per sign at the start, speeding up as you clear crates. Best scores are kept per difficulty. |
-| **Train** | The lab. Record 30-frame samples per letter for a k-NN model, watch the live scores from both recognizers, see detected motion signs, and inspect the raw hand measurements. Export and import samples as JSON. J and Z are movements, so selecting them opens a live tester with a fingertip trail and a detection count instead of recording. |
-
-Signs covered: all 26 letters (J and Z use motion) and *hello, thank you, please, sorry, yes, no*.
-
-## How recognition works
+### How recognition works
 
 ```
 webcam → MediaPipe Hand Landmarker (21 3D points per hand, ~30 fps, in-browser)
@@ -51,7 +85,7 @@ webcam → MediaPipe Hand Landmarker (21 3D points per hand, ~30 fps, in-browser
 - **Handshape runs.** Each motion detector only looks at the latest stretch of frames where your hand is in the sign's handshape, so raising your hand into place first doesn't spoil the match. A yellow trail on the camera shows the tracked fingertip during motion signs.
 - **Matching.** Static signs must be held: 600 ms in Practice, 300 ms in the game. A motion sign counts as soon as its detector fires, and only the current target's detector runs.
 
-## Honest status / known gaps
+### Honest status / known gaps
 
 This is a first pass. The unit tests check that the geometry and rules point the right way using a synthetic hand. **Accuracy on real hands is still unmeasured.**
 
@@ -61,7 +95,7 @@ This is a first pass. The unit tests check that the geometry and rules point the
 - **Only one hand is tracked** (`numHands: 1`).
 - **The sign pictures are drawn by code from a simple hand model** (`src/hand/handModel.ts`), not traced from reference photos. They've been checked by eye only, so have a fluent signer review them, especially M, N, T, E and the word signs. Each pose is a few numbers and easy to adjust.
 
-## Pooling training data (for the "works for someone else" goal)
+### Pooling training data (for the "works for someone else" goal)
 
 1. Each volunteer records letters on the Train screen and clicks **Export**.
 2. Combine the files and save the result as `public/data/samples.json`. The app loads it automatically for anyone who hasn't recorded their own samples.
@@ -69,7 +103,7 @@ This is a first pass. The unit tests check that the geometry and rules point the
 
 The JSON format is `{ app: "handhop", featureVersion, samples: [{ label, f: number[] }] }`. Bump `FEATURE_VERSION` in `knn.ts` if you change `knnFeatures()`, because old recordings become incompatible.
 
-## Project layout
+### Project layout
 
 ```
 src/
@@ -92,7 +126,7 @@ src/
 tests/                    fake camera frames from the hand model + recognition tests
 ```
 
-## Ideas for next iterations
+### Ideas for next iterations
 
 - Measure accuracy: add a "quiz yourself" mode on Train that logs a confusion matrix.
 - Replace k-NN with a small neural net (TensorFlow.js or ONNX) trained on pooled samples.
