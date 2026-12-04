@@ -38,8 +38,6 @@ HandHop works out of the box, but you can record your own examples so it recogni
 - **All 26 letters**, including **J** and **Z**, which are drawn in the air. A yellow trail follows your fingertip so you can see the motion.
 - **Six first signs:** *hello, thank you, please, sorry, yes, no*.
 
-**Tips:** sit about an arm's length from the camera, sign with one hand in good light, and keep your hand inside the frame. No webcam? Turn on **Keyboard mode** in Settings to try the game with your keyboard.
-
 ## Team
 
 Built by **Michael Kukura** and **Arjun Bahel** for 15.S23 AI Builder Space at MIT, Fall 2026.
