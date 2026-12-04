@@ -44,8 +44,6 @@ HandHop works out of the box, but you can record your own examples so it recogni
 
 Built by **Michael Kukura** and **Arjun Bahel** for 15.S23 AI Builder Space at MIT, Fall 2026.
 
-HandHop is a learning aid and an early prototype, not a substitute for learning from Deaf signers. Recognition is still being tuned, so if it gets a sign wrong, it may be us, not you.
-
 ---
 
 ## For developers
