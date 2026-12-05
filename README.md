@@ -4,6 +4,8 @@
 
 ### ▶ [Play HandHop](https://mkukurav.github.io/handhop/)
 
+🎬 **[Watch the demo video](media/handhop-demo.mp4)** (3½ min)
+
 Works in Chrome, Edge, Firefox or Safari on a laptop with a webcam. No install and no account needed, and your video never leaves your device.
 
 ---
