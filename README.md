@@ -42,7 +42,7 @@ HandHop works out of the box, but you can record your own examples so it recogni
 
 HandHop runs Google's [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) hand tracker right in your browser, which finds 21 points on your hand about 30 times a second. From those points it measures things like which fingers are bent, where your thumb sits and which way your hand is pointing, then compares that against a description of each letter. For **J**, **Z** and the word signs, it also watches how your hand moves over the last couple of seconds.
 
-All of this happens on your computer: no video is uploaded. If HandHop struggles with your hands, record a few examples in the **Train** tab and it will learn from them.
+All of this happens on your computer: no video is uploaded. If HandHop struggles with your hands, record your own examples of the letters in the **Train** tab and it will learn from them.
 
 ## Team
 
