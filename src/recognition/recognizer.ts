@@ -25,6 +25,8 @@ export interface RecognitionResult {
   source: 'rules' | 'knn';
   /** Motion signs completed on this frame. */
   motion: string[];
+  /** The camera frame these results came from (null when no hand). */
+  frame?: HandFrame | null;
 }
 
 export class Recognizer {
@@ -47,7 +49,7 @@ export class Recognizer {
     const source = this.activeSource();
     if (!frame) {
       this.motion.noHand(now);
-      return { hand: false, features: null, rules: [], knn: [], best: [], source, motion: [] };
+      return { hand: false, features: null, rules: [], knn: [], best: [], source, motion: [], frame: null };
     }
     const features = computeFeatures(frame);
     const rules = scoreLetters(features);
@@ -64,6 +66,7 @@ export class Recognizer {
       best: source === 'knn' ? knn : rules,
       source,
       motion,
+      frame,
     };
   }
 

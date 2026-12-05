@@ -312,3 +312,87 @@ describe('easter egg', () => {
     expect(trig.update(true, 3000)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// "Wrong" feedback judged from what the learner does with their hand.
+
+describe('matcher wrong feedback', () => {
+  const FRAME_MS = 33;
+  /** A recognition result for a real synthetic frame, with the recogniser seeing `label`. */
+  const live = (pose: HandPose, t: number, at: { x: number; y: number }, label: string | null, score = 0.9): RecognitionResult => {
+    const frame = makeHand(pose, { t, at });
+    return {
+      hand: true,
+      features: computeFeatures(frame),
+      rules: [],
+      knn: [],
+      best: label ? [{ label, score }] : [],
+      source: 'rules',
+      motion: [],
+      frame,
+    };
+  };
+  const still = { x: 0.5, y: 0.6 };
+
+  it('flags a static sign held still that is not the target', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('B'));
+    const statuses: [number, string][] = [];
+    for (let t = 0; t <= 1600; t += FRAME_MS) statuses.push([t, m.update(live(POSES.A, t, still, 'A'), t).status]);
+    expect(statuses.filter(([t]) => t < 900).every(([, s]) => s === 'trying')).toBe(true);
+    expect(statuses.at(-1)![1]).toBe('wrong');
+  });
+
+  it('flags it even when the recogniser is unsure what the hand is', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('B'));
+    let last = '';
+    // Best guess flickers between letters and is often below the threshold.
+    for (let t = 0; t <= 1600; t += FRAME_MS) last = m.update(live(POSES.A, t, still, ['S', 'T', null][(t / FRAME_MS) % 3 | 0], 0.6), t).status;
+    expect(last).toBe('wrong');
+  });
+
+  it('does not flag a hand that is still moving into position', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('B'));
+    for (let t = 0; t <= 2000; t += FRAME_MS) {
+      const at = { x: 0.3 + 0.2 * Math.sin(t / 150), y: 0.6 };
+      expect(m.update(live(POSES.A, t, at, 'A'), t).status).not.toBe('wrong');
+    }
+  });
+
+  it('does not flag the target sign while it is being held', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('B'));
+    for (let t = 0; t < 590; t += FRAME_MS) expect(m.update(live(POSES.B, t, still, 'B'), t).status).toBe('holding');
+  });
+
+  it('flags a motion sign whose movement ends without matching, once per attempt', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('hello'));
+    const flat = POSES.B;
+    const wrongs: number[] = [];
+    const run = (from: number, to: number, pos: (t: number) => { x: number; y: number }) => {
+      for (let t = from; t < to; t += FRAME_MS) if (m.update(live(flat, t, pos(t), null), t).status === 'wrong') wrongs.push(t);
+    };
+    run(0, 700, () => ({ x: 0.3, y: 0.6 })); // raise hand, hold
+    run(700, 1300, (t) => ({ x: 0.3 + (0.4 * (t - 700)) / 600, y: 0.6 })); // sweep across (~2.7 palm lengths)
+    run(1300, 2600, () => ({ x: 0.7, y: 0.6 })); // rest
+    expect(wrongs.length).toBe(1);
+    expect(wrongs[0]).toBeGreaterThan(1300);
+  });
+
+  it('does not flag a motion sign while waiting in its starting handshape', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('hello'));
+    for (let t = 0; t <= 3000; t += FRAME_MS) expect(m.update(live(POSES.B, t, still, null), t).status).not.toBe('wrong');
+  });
+
+  it('flags a motion sign held still in the wrong starting handshape', () => {
+    const m = new TargetMatcher(600, 0.5);
+    m.setTarget(getSign('hello'));
+    let wrongs = 0;
+    for (let t = 0; t <= 3000; t += FRAME_MS) if (m.update(live(POSES.A, t, still, null), t).status === 'wrong') wrongs++;
+    expect(wrongs).toBe(1);
+  });
+});
